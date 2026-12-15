@@ -106,8 +106,9 @@ button {
   object-position: center;
   filter: blur(var(--bg-blur));
   transform: scale(var(--bg-scale));
-  transition: filter 0.18s ease, transform 0.18s ease;
-  will-change: filter, transform;
+  opacity: 1;
+  transition: opacity 0.35s ease-out, filter 0.18s ease, transform 0.18s ease;
+  will-change: opacity, filter, transform;
 }
 
 #bg-mask {
@@ -510,7 +511,9 @@ button {
 /* ---------- 每日一言 ---------- */
 .quote-section {
   position: relative;
-  display: block;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
   width: 100%;
   padding: 20px;
   margin-top: -20px;
@@ -538,7 +541,24 @@ button {
   box-shadow: none;
 }
 
+.quote-box {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.quote-box::after {
+  content: '';
+  position: absolute;
+  left: -12px;
+  right: -12px;
+  top: 100%;
+  height: 12px;
+}
+
 .quote-text {
+  display: inline-block;
+  max-width: 100%;
   font-family: inherit;
   font-size: 28px;
   font-weight: 400;
@@ -550,12 +570,14 @@ button {
 
 .quote-hover-pill {
   position: absolute;
-  bottom: -20px;
-  right: 40px;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 4px;
+  width: max-content;
   padding: 4px 16px;
   border-radius: 31px;
   background: rgba(255, 255, 255, 0.5);

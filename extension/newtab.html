@@ -8,6 +8,7 @@
   <link rel="icon" type="image/png" href="assets/icons/icon16.png">
   <link rel="stylesheet" href="css/style.css">
   <script src="js/engines-sync.js"></script>
+  <script src="js/quotes-sync.js"></script>
   <script src="js/boot.js"></script>
   <script src="js/lunar-data.js"></script>
   <script src="js/lunar-sync.js"></script>
@@ -31,20 +32,22 @@
       </section>
 
       <section id="quote-section" class="quote-section" aria-label="每日一言" tabindex="0">
-        <span id="quote-text" class="quote-text"></span>
-        <div id="quote-hover-pill" class="quote-hover-pill" aria-label="一言操作">
-          <span id="quote-from" class="quote-from"></span>
-          <button type="button" id="quote-refresh" class="quote-action" title="换一句" aria-label="换一句">
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <button type="button" id="quote-copy" class="quote-action" title="复制" aria-label="复制">
-            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-              <rect x="8.5" y="8.5" width="11" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/>
-              <path d="M15.5 8.5V6.2A1.7 1.7 0 0 0 13.8 4.5H6.2A1.7 1.7 0 0 0 4.5 6.2v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
-            </svg>
-          </button>
+        <div class="quote-box">
+          <span id="quote-text" class="quote-text"></span>
+          <div id="quote-hover-pill" class="quote-hover-pill" aria-label="一言操作">
+            <span id="quote-from" class="quote-from"></span>
+            <button type="button" id="quote-refresh" class="quote-action" title="换一句" aria-label="换一句">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <button type="button" id="quote-copy" class="quote-action" title="复制" aria-label="复制">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <rect x="8.5" y="8.5" width="11" height="11" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/>
+                <path d="M15.5 8.5V6.2A1.7 1.7 0 0 0 13.8 4.5H6.2A1.7 1.7 0 0 0 4.5 6.2v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
         </div>
       </section>
     </div>

@@ -282,23 +282,45 @@ function setBackgroundCover(src) {
   }
 }
 
-function revealVideoWhenReady(video, expectedSrc) {
-  if (window.AiHomePrepaint && typeof window.AiHomePrepaint.revealVideoWhenReady === 'function') {
-    window.AiHomePrepaint.revealVideoWhenReady(video, expectedSrc);
+function showVideoElement(video, expectedSrc) {
+  if (!video || !expectedSrc) return;
+  if (window.AiHomePrepaint && typeof window.AiHomePrepaint.showVideo === 'function') {
+    window.AiHomePrepaint.showVideo(video, expectedSrc);
     return;
   }
-  const reveal = () => {
-    if (video.getAttribute('src') === expectedSrc && video.readyState >= 2 && video.videoWidth > 0 && !video.paused) {
+  video.classList.add('is-hidden');
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  if (video.getAttribute('src') !== expectedSrc) video.src = expectedSrc;
+  const check = () => {
+    if (video.getAttribute('src') === expectedSrc && video.readyState >= 2 && video.videoWidth > 0 && !video.paused && video.currentTime > 0.12) {
       video.classList.remove('is-hidden');
-      video.removeEventListener('playing', reveal);
-      video.removeEventListener('canplay', reveal);
-      video.removeEventListener('loadeddata', reveal);
+      video.removeEventListener('timeupdate', check);
+      video.removeEventListener('playing', check);
     }
   };
-  video.addEventListener('playing', reveal);
-  video.addEventListener('canplay', reveal);
-  video.addEventListener('loadeddata', reveal);
-  reveal();
+  video.addEventListener('timeupdate', check);
+  video.addEventListener('playing', check);
+  try {
+    const playPromise = video.play();
+    if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
+  } catch (error) {}
+}
+
+function hideVideoElement(video) {
+  if (!video) return;
+  if (window.AiHomePrepaint && typeof window.AiHomePrepaint.hideVideo === 'function') {
+    window.AiHomePrepaint.hideVideo(video);
+    return;
+  }
+  video.pause();
+  video.classList.add('is-hidden');
+  video.removeAttribute('poster');
+  if (video.hasAttribute('src')) {
+    video.removeAttribute('src');
+    video.load();
+  }
 }
 
 async function revealImageWhenDecoded(img, expectedSrc) {
@@ -478,31 +500,13 @@ async function applyWallpaper() {
     if (!defaultAssets.video) {
       stage.classList.add('bg-stage--gradient');
       setBackgroundCover('');
-      video.pause();
-      video.classList.add('is-hidden');
-      video.removeAttribute('poster');
-      if (video.hasAttribute('src')) {
-        video.removeAttribute('src');
-        video.load();
-      }
+      hideVideoElement(video);
       return;
     }
     stage.classList.remove('bg-stage--gradient');
     setBackgroundCover(defaultAssets.cover ? DEFAULT_COVER_SRC : '');
     video.removeAttribute('poster');
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    video.classList.add('is-hidden');
-    if (video.getAttribute('src') !== DEFAULT_VIDEO_SRC) {
-      video.src = DEFAULT_VIDEO_SRC;
-    }
-    revealVideoWhenReady(video, DEFAULT_VIDEO_SRC);
-    try {
-      await video.play();
-    } catch (error) {
-      // 浏览器自动播放策略限制时保持静默，不输出控制台错误
-    }
+    showVideoElement(video, DEFAULT_VIDEO_SRC);
   };
 
   if (!settings.wallpaperId || settings.wallpaperId === 'default') {
@@ -540,22 +544,9 @@ async function applyWallpaper() {
     img.classList.add('is-hidden');
     img.removeAttribute('src');
     video.removeAttribute('poster');
-    video.classList.add('is-hidden');
-    video.pause();
-    video.src = wallpaperObjectUrl;
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    revealVideoWhenReady(video, wallpaperObjectUrl);
-    video.play().catch(() => {});
+    showVideoElement(video, wallpaperObjectUrl);
   } else {
-    video.pause();
-    video.classList.add('is-hidden');
-    video.removeAttribute('poster');
-    if (video.hasAttribute('src')) {
-      video.removeAttribute('src');
-      video.load();
-    }
+    hideVideoElement(video);
     img.classList.add('is-hidden');
     img.src = wallpaperObjectUrl;
     img.alt = record.name || '本地壁纸';

@@ -5,12 +5,22 @@ import { fileURLToPath } from 'url';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SCRIPT_DIR, '..');
 const QUOTES_PATH = path.join(PROJECT_ROOT, 'extension', 'data', 'quotes.json');
+const SYNC_QUOTES_PATH = path.join(PROJECT_ROOT, 'extension', 'js', 'quotes-sync.js');
 const quotes = JSON.parse(fs.readFileSync(QUOTES_PATH, 'utf8'));
 
 const failures = [];
 const fail = (msg) => { if (failures.length < 50) failures.push(msg); };
 
 if (!Array.isArray(quotes)) fail('quotes.json 不是数组');
+try {
+  const syncSrc = fs.readFileSync(SYNC_QUOTES_PATH, 'utf8');
+  const g = {};
+  new Function('globalThis', 'window', syncSrc)(g, g);
+  if (!Array.isArray(g.AiHomeQuotesData)) fail('quotes-sync.js 未挂载 AiHomeQuotesData 数组');
+  else if (JSON.stringify(g.AiHomeQuotesData) !== JSON.stringify(quotes)) fail('quotes-sync.js 与 quotes.json 内嵌数据不一致');
+} catch (error) {
+  fail(`quotes-sync.js 无法解析：${error.message}`);
+}
 if (quotes.length < 300) fail(`语录总数不足 300：${quotes.length}`);
 
 const seen = new Set();

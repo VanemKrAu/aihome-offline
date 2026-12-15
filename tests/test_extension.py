@@ -58,6 +58,7 @@ def path_for_report(path):
 
 HOME_SHOT = screenshot_path("AIHOME_HOME_SCREENSHOT", PREVIEW / "preview-home.png")
 SETTINGS_SHOT = screenshot_path("AIHOME_SETTINGS_SCREENSHOT", PREVIEW / "preview-settings.png")
+HOVER_SHOT = screenshot_path("AIHOME_HOVER_SCREENSHOT", AGENT_TMP / "verify-hover-pill.png")
 
 FIRST_PAINT_TRACE_JS = r"""
 (() => {
@@ -144,6 +145,10 @@ FIRST_PAINT_TRACE_JS = r"""
       coverSrc: cover ? (cover.getAttribute('src') || '') : '',
       videoVisible: Boolean(video && !video.classList.contains('is-hidden') && video.hasAttribute('src')),
       videoSrc: video ? (video.getAttribute('src') || '') : '',
+      videoHasSrc: Boolean(video && video.hasAttribute('src')),
+      videoOpacity: video ? getComputedStyle(video).opacity : '',
+      videoReadyState: video ? video.readyState : 0,
+      videoCurrentTime: video ? +video.currentTime.toFixed(3) : 0,
       imageVisible: Boolean(img && !img.classList.contains('is-hidden') && img.hasAttribute('src')),
       clockRect: rectOf(clockWrap),
       quoteRect: rectOf(quoteSection)
@@ -186,6 +191,80 @@ FIRST_PAINT_TRACE_JS = r"""
 })();
 """
 
+VIDEO_TAKEOVER_PROBE_JS = r"""
+(() => {
+  if (window.__aihomeVideoProbe) return;
+  const probe = {
+    start: performance.now(),
+    firstPaint: null,
+    srcMountedAt: null,
+    srcMountedAtAbs: null,
+    opacityStartAt: null,
+    frameCallbacksAtOpacityStart: null,
+    frameCallbacks: 0,
+    mediaTimes: [],
+    opacitySamples: [],
+    coverHiddenEver: false
+  };
+  window.__aihomeVideoProbe = probe;
+  let srcWatched = false;
+
+  function snapFirstPaint() {
+    if (probe.firstPaint) return;
+    const clock = document.getElementById('clock-time');
+    const cover = document.getElementById('bg-cover');
+    const video = document.getElementById('bg-video');
+    if (!clock || !clock.textContent.trim() || !cover || !video) return;
+    probe.firstPaint = {
+      t: +performance.now().toFixed(1),
+      coverVisible: !cover.classList.contains('is-hidden') && cover.hasAttribute('src'),
+      videoOpacity: getComputedStyle(video).opacity,
+      videoHasSrc: video.hasAttribute('src'),
+      videoHidden: video.classList.contains('is-hidden')
+    };
+  }
+
+  function sampleOpacity(video) {
+    if (probe.opacitySamples.length >= 180) return;
+    const opacity = parseFloat(getComputedStyle(video).opacity);
+    const cover = document.getElementById('bg-cover');
+    const coverVisible = Boolean(cover && !cover.classList.contains('is-hidden') && cover.hasAttribute('src'));
+    if (!coverVisible) probe.coverHiddenEver = true;
+    if (opacity > 0.0001 && probe.opacityStartAt === null) {
+      probe.opacityStartAt = +(performance.now() - probe.start).toFixed(1);
+      probe.frameCallbacksAtOpacityStart = probe.frameCallbacks;
+    }
+    probe.opacitySamples.push({
+      t: +(performance.now() - probe.start).toFixed(1),
+      opacity: +opacity.toFixed(3),
+      coverVisible
+    });
+    if (opacity < 0.999) requestAnimationFrame(() => sampleOpacity(video));
+  }
+
+  function watch() {
+    snapFirstPaint();
+    const video = document.getElementById('bg-video');
+    if (!srcWatched && video && video.hasAttribute('src')) {
+      srcWatched = true;
+      probe.srcMountedAt = +(performance.now() - probe.start).toFixed(1);
+      probe.srcMountedAtAbs = +performance.now().toFixed(1);
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        const onFrame = (now, meta) => {
+          probe.frameCallbacks += 1;
+          if (meta && typeof meta.mediaTime === 'number') probe.mediaTimes.push(+meta.mediaTime.toFixed(4));
+          if (probe.frameCallbacks < 90) video.requestVideoFrameCallback(onFrame);
+        };
+        video.requestVideoFrameCallback(onFrame);
+      }
+      sampleOpacity(video);
+    }
+    if (!probe.firstPaint || !srcWatched) requestAnimationFrame(watch);
+  }
+  requestAnimationFrame(watch);
+})();
+"""
+
 QUOTES = json.loads((EXT / "data" / "quotes.json").read_text(encoding="utf-8"))
 QUOTE_BY_TEXT = {item["hitokoto"]: item for item in QUOTES}
 
@@ -197,7 +276,8 @@ def expected_quote_from(text: str) -> str:
     return " · ".join(parts)
 
 
-EXPECTED_DATE_LINE = "2026 年 12 月 15 日 星期二 初七 · 今天无日程"
+EXPECTED_DATE_LINE = ""
+EXPECTED_DATE_PLAIN = ""
 ZERO_CLOCK_RE = re.compile(r"^\s*00\s*:\s*00\s*:\s*00\s*$")
 
 
@@ -228,9 +308,11 @@ def css_time_seconds(value: str) -> float:
     return 0.0
 
 
-def assert_trace_layout(trace: dict, label: str, expected_date: str = EXPECTED_DATE_LINE,
+def assert_trace_layout(trace: dict, label: str, expected_date: str = None,
                         clock_pattern: str = r"\d{2} : \d{2} : \d{2}",
                         expected_quote_text: str = None) -> dict:
+    if expected_date is None:
+        expected_date = EXPECTED_DATE_LINE
     assert trace["zeroClockSeen"] is False, (label, trace)
     frames = trace["frames"]
     assert frames, (label, "no rAF frames captured")
@@ -283,6 +365,10 @@ def assert_trace_layout(trace: dict, label: str, expected_date: str = EXPECTED_D
             "coverSrc": sanitize_src(state.get("coverSrc", "")),
             "videoVisible": state["videoVisible"],
             "videoSrc": state.get("videoSrc", ""),
+            "videoHasSrc": state.get("videoHasSrc", False),
+            "videoOpacity": state.get("videoOpacity", ""),
+            "videoReadyState": state.get("videoReadyState", 0),
+            "videoCurrentTime": state.get("videoCurrentTime", 0),
             "imageVisible": state["imageVisible"],
         }
     return {
@@ -384,6 +470,17 @@ try:
         assert page_url.startswith("chrome-extension://") and page_url.endswith("/newtab.html"), f"newtab override failed: {page_url}"
         report["checks"]["newtab_override"] = True
 
+        expected_dates = page.evaluate("""() => {
+          const now = new Date();
+          const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+          const plain = `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日 ${weekdays[now.getDay()]}`;
+          const info = window.AiHomeLunar.getDateInfo(now.getFullYear(), now.getMonth() + 1, now.getDate());
+          return { plain, full: window.AiHomeLunar.formatDateLine(info, true) };
+        }""")
+        EXPECTED_DATE_PLAIN = expected_dates["plain"]
+        EXPECTED_DATE_LINE = expected_dates["full"]
+        assert re.fullmatch(r"\d{4} 年 \d{1,2} 月 \d{1,2} 日 星期[一二三四五六日] .+", EXPECTED_DATE_LINE), expected_dates
+
         main_trace = page.evaluate("() => window.__aihomeFirstPaintTrace")
         main_summary = assert_trace_layout(main_trace, "main_daily")
         for value in main_trace["clockValues"]:
@@ -414,9 +511,9 @@ try:
             "layout": main_summary,
         }
 
-        # 1. 日期/农历 UI（本机日期 2026-12-15，对齐原版 Minimalism 副标题）
+        # 1. 日期/农历 UI（按本机当天日期动态生成期望，对齐原版 Minimalism 副标题）
         date_line_text = page.locator("#date-line").inner_text()
-        assert date_line_text == "2026 年 12 月 15 日 星期二 初七 · 今天无日程", f"date line mismatch: {date_line_text!r}"
+        assert date_line_text == EXPECTED_DATE_LINE, f"date line mismatch: {date_line_text!r} != {EXPECTED_DATE_LINE!r}"
         report["checks"]["date_line"] = {"text": date_line_text}
 
         # 农历模块关键日期直接断言（页面内动态 import）
@@ -472,6 +569,7 @@ try:
                 muted: v.muted,
                 loop: v.loop,
                 playsInline: v.playsInline,
+                videoOpacity: parseFloat(getComputedStyle(v).opacity),
                 currentSrc: v.currentSrc,
                 videoPoster: v.getAttribute('poster'),
                 videoHidden: v.classList.contains('is-hidden'),
@@ -492,6 +590,7 @@ try:
             assert bg_info["paused"] is False and bg_info["muted"] is True and bg_info["loop"] is True and bg_info["playsInline"] is True, bg_info
             assert bg_info["currentSrc"].endswith("/assets/default-wallpaper.mp4"), bg_info
             assert bg_info["videoHidden"] is False, bg_info
+            assert bg_info["videoOpacity"] >= 0.999, bg_info
             assert bg_info["videoPoster"] is None, bg_info
             assert bg_info["imageHidden"] is True and bg_info["imageHasSrc"] is False, bg_info
             assert bg_info["gradientClass"] is False, bg_info
@@ -720,25 +819,35 @@ try:
         page.screenshot(path=str(home_shot))
         report["screenshots"]["home"] = path_for_report(home_shot)
 
-        # 6. 每日一言悬停胶囊（原生 .sentence-open 样式）与换一句（校验换句前后正文与出处均匹配）
-        page.locator("#quote-section").hover()
+        # 6. 每日一言悬停胶囊：必须紧贴文字正下方居中（不再相对 1040px 容器右对齐跑偏）
+        page.locator("#quote-text").hover()
         time.sleep(0.4)
         pill_state = page.evaluate("""() => {
           const pill = document.getElementById('quote-hover-pill');
           const ps = getComputedStyle(pill);
           const btn = document.getElementById('quote-refresh');
           const bs = getComputedStyle(btn);
-          const r = pill.getBoundingClientRect();
-          const quoteRect = document.getElementById('quote-section').getBoundingClientRect();
+          const pillRect = pill.getBoundingClientRect();
+          const textRect = document.getElementById('quote-text').getBoundingClientRect();
+          const sectionRect = document.getElementById('quote-section').getBoundingClientRect();
+          const pillCenterX = pillRect.left + pillRect.width / 2;
+          const textCenterX = textRect.left + textRect.width / 2;
           return {
             opacity: ps.opacity,
             backgroundColor: ps.backgroundColor,
             backdropFilter: ps.backdropFilter,
             borderRadius: ps.borderRadius,
             padding: ps.padding,
-            rect: { x:+r.x.toFixed(1), y:+r.y.toFixed(1), w:+r.width.toFixed(1), h:+r.height.toFixed(1) },
-            rightOffset: +(quoteRect.right - r.right).toFixed(1),
-            bottomOffset: +(r.bottom - quoteRect.bottom).toFixed(1),
+            whiteSpace: ps.whiteSpace,
+            pillRect: { x:+pillRect.x.toFixed(1), y:+pillRect.y.toFixed(1), w:+pillRect.width.toFixed(1), h:+pillRect.height.toFixed(1) },
+            textRect: { x:+textRect.x.toFixed(1), y:+textRect.y.toFixed(1), w:+textRect.width.toFixed(1), h:+textRect.height.toFixed(1) },
+            sectionRect: { x:+sectionRect.x.toFixed(1), y:+sectionRect.y.toFixed(1), w:+sectionRect.width.toFixed(1), h:+sectionRect.height.toFixed(1) },
+            textCenterX: +textCenterX.toFixed(2),
+            pillCenterX: +pillCenterX.toFixed(2),
+            centerDeltaX: +(pillCenterX - textCenterX).toFixed(2),
+            topGap: +(pillRect.top - textRect.bottom).toFixed(2),
+            pillInsideSectionX: pillRect.left >= sectionRect.left - 1 && pillRect.right <= sectionRect.right + 1,
+            pillInsideViewport: pillRect.left >= 0 && pillRect.right <= window.innerWidth && pillRect.top >= 0 && pillRect.bottom <= window.innerHeight,
             actionWidth: bs.width, actionHeight: bs.height, actionColor: bs.color, actionBg: bs.backgroundColor
           };
         }""")
@@ -748,10 +857,32 @@ try:
         assert pill_state["backdropFilter"] == "blur(20px)", pill_state
         assert pill_state["borderRadius"] == "31px", pill_state
         assert pill_state["padding"] == "4px 16px", pill_state
-        assert abs(pill_state["rightOffset"] - 40) <= 1.5, pill_state
-        assert abs(pill_state["bottomOffset"] - 20) <= 1.5, pill_state
+        assert pill_state["whiteSpace"] == "nowrap", pill_state
+        assert abs(pill_state["centerDeltaX"]) <= 2.5, pill_state
+        assert abs(pill_state["topGap"] - 8) <= 2.0, pill_state
+        assert abs(pill_state["textCenterX"] - 800) <= 2.5, pill_state
+        assert pill_state["pillInsideSectionX"] is True, pill_state
+        assert pill_state["pillInsideViewport"] is True, pill_state
         assert pill_state["actionWidth"] == "32px" and pill_state["actionHeight"] == "32px", pill_state
         assert pill_state["actionColor"] == "rgb(51, 51, 51)" and pill_state["actionBg"] == "rgba(0, 0, 0, 0)", pill_state
+
+        # 6b. 鼠标从文字向下穿过 8px 间隙滑向胶囊时保持可见可点
+        text_rect = pill_state["textRect"]
+        pill_rect = pill_state["pillRect"]
+        page.mouse.move(text_rect["x"] + text_rect["w"] / 2, text_rect["y"] + text_rect["h"] + 4)
+        time.sleep(0.12)
+        opacity_in_gap = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('quote-hover-pill')).opacity)")
+        assert opacity_in_gap > 0.9, opacity_in_gap
+        page.mouse.move(pill_rect["x"] + pill_rect["w"] / 2, pill_rect["y"] + pill_rect["h"] / 2, steps=4)
+        time.sleep(0.15)
+        opacity_on_pill = page.evaluate("() => parseFloat(getComputedStyle(document.getElementById('quote-hover-pill')).opacity)")
+        assert opacity_on_pill > 0.9, opacity_on_pill
+        assert page.locator("#quote-refresh").is_visible()
+        hover_shot = HOVER_SHOT
+        page.screenshot(path=str(hover_shot))
+        report["screenshots"]["hover_pill"] = path_for_report(hover_shot)
+        pill_state["opacity_in_gap"] = opacity_in_gap
+        pill_state["opacity_on_pill"] = opacity_on_pill
         report["checks"]["quote_action_style"] = pill_state
         page.locator("#quote-refresh").click()
         page.wait_for_function("(old) => document.getElementById('quote-text').textContent !== old", arg=quote_before, timeout=5000)
@@ -1098,6 +1229,138 @@ try:
         }
         trace_page.close()
 
+        # 12b2. 视频平滑接管：首帧封面托底、空闲后挂载、连续帧推进后轻淡入、持续播放
+        if HAS_LOCAL_VIDEO:
+            video_console_errors = []
+            video_page_errors = []
+            video_external_requests = []
+            video_failed_requests = []
+            video_ignored_media_aborts = []
+            video_bad_responses = []
+
+            def vp_on_console(msg):
+                if msg.type == "error":
+                    video_console_errors.append(msg.text)
+
+            def vp_on_pageerror(err):
+                video_page_errors.append(str(err))
+
+            def vp_on_request(req):
+                if req.url.startswith("http://") or req.url.startswith("https://"):
+                    video_external_requests.append(req.url)
+
+            def vp_on_requestfailed(req):
+                if is_media_stream_abort(req.url, req.failure or ""):
+                    video_ignored_media_aborts.append(req.url)
+                else:
+                    video_failed_requests.append({"url": req.url, "failure": req.failure})
+
+            def vp_on_response(resp):
+                if resp.status >= 400:
+                    video_bad_responses.append({"url": resp.url, "status": resp.status})
+
+            video_page = ctx.new_page()
+            video_page.add_init_script(FIRST_PAINT_TRACE_JS)
+            video_page.add_init_script(VIDEO_TAKEOVER_PROBE_JS)
+            video_page.on("console", vp_on_console)
+            video_page.on("pageerror", vp_on_pageerror)
+            video_page.on("request", vp_on_request)
+            video_page.on("requestfailed", vp_on_requestfailed)
+            video_page.on("response", vp_on_response)
+            video_page.goto("edge://newtab/", wait_until="domcontentloaded", timeout=20000)
+            video_page.wait_for_selector("#clock", timeout=10000)
+            video_page.wait_for_function("""() => {
+              const v = document.getElementById('bg-video');
+              const p = window.__aihomeVideoProbe;
+              return Boolean(p && p.firstPaint && p.srcMountedAtAbs != null && v
+                && !v.classList.contains('is-hidden') && v.readyState >= 2 && v.videoWidth > 0 && !v.paused
+                && parseFloat(getComputedStyle(v).opacity) >= 0.999);
+            }""", timeout=20000)
+            t_play_1 = video_page.evaluate("() => document.getElementById('bg-video').currentTime")
+            time.sleep(0.65)
+            t_play_2 = video_page.evaluate("() => document.getElementById('bg-video').currentTime")
+            assert t_play_2 > t_play_1 + 0.25, (t_play_1, t_play_2)
+            video_trace = video_page.evaluate("() => window.__aihomeFirstPaintTrace")
+            video_probe = video_page.evaluate("() => window.__aihomeVideoProbe")
+            video_summary = assert_trace_layout(video_trace, "video_smooth_takeover")
+            video_state = video_page.evaluate("""() => {
+              const v = document.getElementById('bg-video');
+              const cover = document.getElementById('bg-cover');
+              const cs = getComputedStyle(v);
+              const st = v.__aihomeVideoTakeover || null;
+              return {
+                opacity: parseFloat(cs.opacity),
+                transitionProperty: cs.transitionProperty,
+                transitionDuration: cs.transitionDuration,
+                readyState: v.readyState,
+                videoWidth: v.videoWidth,
+                videoHeight: v.videoHeight,
+                paused: v.paused,
+                muted: v.muted,
+                loop: v.loop,
+                currentSrc: v.currentSrc,
+                coverVisible: Boolean(cover && !cover.classList.contains('is-hidden') && cover.hasAttribute('src')),
+                coverSrc: cover ? (cover.getAttribute('src') || '') : '',
+                supportsRvfc: typeof v.requestVideoFrameCallback === 'function',
+                revealStreak: st ? st.streak : 0,
+                revealed: st ? Boolean(st.revealed) : false
+              };
+            }""")
+            fp = video_probe["firstPaint"]
+            assert fp["coverVisible"] is True, fp
+            assert fp["videoHasSrc"] is False, fp
+            assert fp["videoHidden"] is True, fp
+            assert float(fp["videoOpacity"]) == 0.0, fp
+            assert video_summary["first_frame"]["coverVisible"] is True, video_summary
+            assert video_summary["first_frame"]["videoHasSrc"] is False, video_summary
+            assert video_summary["first_frame"]["videoVisible"] is False, video_summary
+            assert video_probe["srcMountedAtAbs"] is not None and video_probe["srcMountedAtAbs"] > fp["t"], (fp, video_probe)
+            samples = video_probe["opacitySamples"]
+            assert len(samples) >= 2, samples
+            assert any(s["opacity"] <= 0.01 for s in samples), samples
+            assert any(0.02 < s["opacity"] < 0.98 for s in samples), samples
+            assert samples[-1]["opacity"] >= 0.999, samples
+            assert video_probe["coverHiddenEver"] is False, video_probe
+            assert all(s["coverVisible"] for s in samples), samples
+            assert video_probe["opacityStartAt"] is not None, video_probe
+            assert len(video_probe["mediaTimes"]) >= 3, video_probe["mediaTimes"]
+            increasing_pairs = sum(1 for i in range(len(video_probe["mediaTimes"]) - 1) if video_probe["mediaTimes"][i + 1] > video_probe["mediaTimes"][i])
+            assert increasing_pairs >= 2, video_probe["mediaTimes"]
+            if video_state["supportsRvfc"]:
+                assert video_probe["frameCallbacks"] >= 3, video_probe
+                assert video_probe["frameCallbacksAtOpacityStart"] is not None and video_probe["frameCallbacksAtOpacityStart"] >= 3, video_probe
+                assert video_state["revealed"] is True and video_state["revealStreak"] >= 3, video_state
+            assert "opacity" in video_state["transitionProperty"], video_state
+            assert any(d.strip() == "0.35s" for d in video_state["transitionDuration"].split(",")), video_state
+            assert video_state["opacity"] >= 0.999, video_state
+            assert video_state["readyState"] >= 2 and video_state["videoWidth"] == 1920 and video_state["videoHeight"] == 1080, video_state
+            assert video_state["paused"] is False and video_state["muted"] is True and video_state["loop"] is True, video_state
+            assert video_state["currentSrc"].endswith("/assets/default-wallpaper.mp4"), video_state
+            assert video_state["coverVisible"] is True and video_state["coverSrc"] == "assets/default-wallpaper-cover.png", video_state
+            assert not video_console_errors, video_console_errors
+            assert not video_page_errors, video_page_errors
+            assert not video_external_requests, video_external_requests
+            assert not video_failed_requests, video_failed_requests
+            assert not video_bad_responses, video_bad_responses
+            report["checks"]["video_smooth_takeover"] = {
+                "first_paint": fp,
+                "src_mounted_after_first_paint_ms": round(video_probe["srcMountedAtAbs"] - fp["t"], 1),
+                "first_frame": video_summary["first_frame"],
+                "final_state": video_state,
+                "frame_callbacks": video_probe["frameCallbacks"],
+                "frame_callbacks_at_opacity_start": video_probe["frameCallbacksAtOpacityStart"],
+                "media_times_head": video_probe["mediaTimes"][:8],
+                "opacity_samples": samples,
+                "play_current_time": {"t1": round(t_play_1, 3), "t2": round(t_play_2, 3)},
+                "console_errors": len(video_console_errors),
+                "page_errors": len(video_page_errors),
+                "external_requests": len(video_external_requests),
+                "failed_requests": len(video_failed_requests),
+                "bad_responses": len(video_bad_responses),
+                "ignored_media_aborts": len(video_ignored_media_aborts),
+            }
+            video_page.close()
+
         # 12c. 随机模式首帧防闪烁：预抽下一句展示 + 后台预抽下下次，不改当前已显示文本
         page.locator("#settings-btn").click()
         page.wait_for_selector("#settings-drawer.open", timeout=5000)
@@ -1385,7 +1648,7 @@ try:
         combo_a_summary = assert_trace_layout(
             combo_a_trace,
             "settings_combo_a",
-            expected_date="2026 年 12 月 15 日 星期二",
+            expected_date=EXPECTED_DATE_PLAIN,
             clock_pattern=r"\d{2} : \d{2}",
             expected_quote_text=custom_text,
         )

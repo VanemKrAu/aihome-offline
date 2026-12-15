@@ -77,6 +77,37 @@
   }
 
   const dateKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  function normalizeQuotes(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+      const quote = normalizeQuote(item);
+      if (!quote || seen.has(quote.hitokoto)) continue;
+      seen.add(quote.hitokoto);
+      out.push(quote);
+    }
+    return out;
+  }
+  function hashString(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+  function getSyncQuotes() {
+    const builtin = normalizeQuotes(window.AiHomeQuotesData || []);
+    let custom = [];
+    try {
+      const rawCustom = localStorage.getItem('aihome_offline_custom_quotes_v1');
+      custom = normalizeQuotes(rawCustom ? JSON.parse(rawCustom) : []);
+    } catch (error) {
+      custom = [];
+    }
+    return builtin.concat(custom);
+  }
   let initialQuote = null;
   if (settings.quoteMode === 'random') {
     initialQuote = normalizeQuote(readJSON(NEXT_QUOTE_KEY));
@@ -84,6 +115,23 @@
     const cached = readJSON(QUOTE_CACHE_KEY);
     if (cached && cached.mode === 'daily' && cached.date === dateKey) {
       initialQuote = normalizeQuote(cached);
+    }
+    if (!initialQuote) {
+      const list = getSyncQuotes();
+      if (list.length) {
+        initialQuote = list[hashString(dateKey) % list.length];
+        try {
+          localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify({
+            mode: 'daily',
+            date: dateKey,
+            hitokoto: initialQuote.hitokoto,
+            from: initialQuote.from || '',
+            creator: initialQuote.creator || '',
+          }));
+        } catch (error) {
+          // 忽略本地存储异常
+        }
+      }
     }
   }
   if (!initialQuote) initialQuote = FALLBACK_QUOTE;
@@ -148,8 +196,29 @@
     imgEl.removeAttribute('src');
   }
 
+  function cancelVideoTakeover(videoEl) {
+    const state = videoEl.__aihomeVideoTakeover;
+    if (!state) return;
+    state.cancelled = true;
+    if (state.idleId != null && typeof window.cancelIdleCallback === 'function') {
+      try { window.cancelIdleCallback(state.idleId); } catch (error) {}
+    }
+    if (state.timer != null) clearTimeout(state.timer);
+    if (state.rafIds && state.rafIds.length) {
+      for (const id of state.rafIds) cancelAnimationFrame(id);
+    }
+    if (state.rvfcId != null && typeof videoEl.cancelVideoFrameCallback === 'function') {
+      try { videoEl.cancelVideoFrameCallback(state.rvfcId); } catch (error) {}
+    }
+    if (state.fallbackTimer != null) clearTimeout(state.fallbackTimer);
+    if (state.fallbackPoller != null) clearInterval(state.fallbackPoller);
+    if (typeof state.fallbackCleanup === 'function') state.fallbackCleanup();
+    delete videoEl.__aihomeVideoTakeover;
+  }
+
   function hideVideo(videoEl) {
     if (!videoEl) return;
+    cancelVideoTakeover(videoEl);
     videoEl.pause();
     videoEl.classList.add('is-hidden');
     videoEl.removeAttribute('poster');
@@ -159,36 +228,166 @@
     }
   }
 
-  function revealVideoWhenReady(videoEl, expectedSrc) {
-    if (!videoEl || !expectedSrc) return;
-    if (typeof videoEl.__aihomeRevealCleanup === 'function') {
-      videoEl.__aihomeRevealCleanup();
+  function cleanupVideoMonitor(videoEl, state) {
+    if (state.rvfcId != null && typeof videoEl.cancelVideoFrameCallback === 'function') {
+      try { videoEl.cancelVideoFrameCallback(state.rvfcId); } catch (error) {}
     }
-    let cleaned = false;
-    const cleanup = () => {
-      cleaned = true;
-      videoEl.removeEventListener('playing', reveal);
-      videoEl.removeEventListener('canplay', reveal);
-      videoEl.removeEventListener('loadeddata', reveal);
-      videoEl.removeEventListener('timeupdate', reveal);
-    };
-    const reveal = () => {
-      if (cleaned) return;
-      if (videoEl.getAttribute('src') !== expectedSrc) return;
-      if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !videoEl.paused) {
-        videoEl.classList.remove('is-hidden');
-        cleanup();
-      }
-    };
-    videoEl.__aihomeRevealCleanup = cleanup;
-    videoEl.addEventListener('playing', reveal);
-    videoEl.addEventListener('canplay', reveal);
-    videoEl.addEventListener('loadeddata', reveal);
-    videoEl.addEventListener('timeupdate', reveal);
-    reveal();
+    state.rvfcId = null;
+    if (state.fallbackTimer != null) {
+      clearTimeout(state.fallbackTimer);
+      state.fallbackTimer = null;
+    }
+    if (state.fallbackPoller != null) {
+      clearInterval(state.fallbackPoller);
+      state.fallbackPoller = null;
+    }
+    if (typeof state.fallbackCleanup === 'function') {
+      state.fallbackCleanup();
+      state.fallbackCleanup = null;
+    }
   }
 
-  window.AiHomePrepaint = { revealVideoWhenReady, setCover, hideImage, hideVideo };
+  function showVideo(videoEl, expectedSrc) {
+    if (!videoEl || !expectedSrc) return;
+    const existing = videoEl.__aihomeVideoTakeover;
+    if (existing && !existing.cancelled && existing.src === expectedSrc) {
+      if (existing.revealed && videoEl.paused) {
+        try {
+          const playPromise = videoEl.play();
+          if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
+        } catch (error) {}
+      }
+      return;
+    }
+    cancelVideoTakeover(videoEl);
+    videoEl.pause();
+    videoEl.classList.add('is-hidden');
+    videoEl.removeAttribute('poster');
+
+    const state = {
+      src: expectedSrc,
+      cancelled: false,
+      revealed: false,
+      rafIds: [],
+      timer: null,
+      idleId: null,
+      rvfcId: null,
+      fallbackTimer: null,
+      fallbackPoller: null,
+      fallbackCleanup: null,
+      streak: 0,
+      lastMediaTime: -1,
+      lastCallbackNow: 0,
+    };
+    videoEl.__aihomeVideoTakeover = state;
+
+    const finishReveal = () => {
+      if (state.cancelled || state.revealed) return;
+      if (videoEl.getAttribute('src') !== state.src) return;
+      if (!(videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !videoEl.paused && !videoEl.ended)) return;
+      cleanupVideoMonitor(videoEl, state);
+      state.revealed = true;
+      videoEl.classList.remove('is-hidden');
+    };
+
+    const startFallbackMonitor = () => {
+      if (state.cancelled || state.revealed || state.fallbackCleanup) return;
+      const check = () => {
+        if (state.cancelled || state.revealed) return;
+        if (videoEl.getAttribute('src') !== state.src) return;
+        if (videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !videoEl.paused && !videoEl.ended && videoEl.currentTime > 0.12) {
+          finishReveal();
+        }
+      };
+      const onTimeUpdate = () => check();
+      videoEl.addEventListener('timeupdate', onTimeUpdate);
+      videoEl.addEventListener('playing', onTimeUpdate);
+      videoEl.addEventListener('canplay', onTimeUpdate);
+      videoEl.addEventListener('loadeddata', onTimeUpdate);
+      state.fallbackCleanup = () => {
+        videoEl.removeEventListener('timeupdate', onTimeUpdate);
+        videoEl.removeEventListener('playing', onTimeUpdate);
+        videoEl.removeEventListener('canplay', onTimeUpdate);
+        videoEl.removeEventListener('loadeddata', onTimeUpdate);
+      };
+      state.fallbackPoller = setInterval(check, 120);
+      check();
+    };
+
+    const installFrameMonitor = () => {
+      if (typeof videoEl.requestVideoFrameCallback === 'function') {
+        const onVideoFrame = (now, metadata) => {
+          state.rvfcId = null;
+          if (state.cancelled || state.revealed) return;
+          if (videoEl.getAttribute('src') !== state.src) return;
+          const ready = videoEl.readyState >= 2 && videoEl.videoWidth > 0 && !videoEl.paused && !videoEl.ended;
+          const mediaTime = metadata && typeof metadata.mediaTime === 'number' ? metadata.mediaTime : NaN;
+          const gapOk = state.lastCallbackNow === 0 || (now - state.lastCallbackNow) <= 500;
+          const progressed = Number.isFinite(mediaTime) && mediaTime >= 0 && mediaTime > state.lastMediaTime + 0.0005;
+          if (ready && gapOk && progressed) {
+            state.streak += 1;
+          } else {
+            state.streak = 0;
+          }
+          if (Number.isFinite(mediaTime)) state.lastMediaTime = mediaTime;
+          if (Number.isFinite(now)) state.lastCallbackNow = now;
+          if (state.streak >= 3) {
+            finishReveal();
+            return;
+          }
+          state.rvfcId = videoEl.requestVideoFrameCallback(onVideoFrame);
+        };
+        state.rvfcId = videoEl.requestVideoFrameCallback(onVideoFrame);
+        state.fallbackTimer = setTimeout(() => {
+          state.fallbackTimer = null;
+          if (state.cancelled || state.revealed) return;
+          startFallbackMonitor();
+        }, 1600);
+      } else {
+        startFallbackMonitor();
+      }
+    };
+
+    const begin = () => {
+      state.idleId = null;
+      state.timer = null;
+      if (state.cancelled) return;
+      videoEl.classList.add('is-hidden');
+      videoEl.muted = true;
+      videoEl.loop = true;
+      videoEl.playsInline = true;
+      videoEl.removeAttribute('poster');
+      if (videoEl.getAttribute('src') !== state.src) {
+        videoEl.pause();
+        videoEl.src = state.src;
+      }
+      installFrameMonitor();
+      try {
+        const playPromise = videoEl.play();
+        if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
+      } catch (error) {
+        // 保留封面托底，不输出控制台错误
+      }
+    };
+
+    const raf1 = requestAnimationFrame(() => {
+      state.rafIds = state.rafIds.filter((id) => id !== raf1);
+      if (state.cancelled) return;
+      const raf2 = requestAnimationFrame(() => {
+        state.rafIds = state.rafIds.filter((id) => id !== raf2);
+        if (state.cancelled) return;
+        if (typeof window.requestIdleCallback === 'function') {
+          state.idleId = window.requestIdleCallback(begin, { timeout: 220 });
+        } else {
+          state.timer = setTimeout(begin, 80);
+        }
+      });
+      state.rafIds.push(raf2);
+    });
+    state.rafIds.push(raf1);
+  }
+
+  window.AiHomePrepaint = { showVideo, setCover, hideImage, hideVideo };
 
   const stage = $('bg-stage');
   const cover = $('bg-cover');
@@ -212,20 +411,8 @@
       imgEl.removeAttribute('src');
     }
     videoEl.removeAttribute('poster');
-    videoEl.muted = true;
-    videoEl.loop = true;
-    videoEl.playsInline = true;
     videoEl.classList.add('is-hidden');
-    if (videoEl.getAttribute('src') !== DEFAULT_VIDEO_SRC) {
-      videoEl.src = DEFAULT_VIDEO_SRC;
-    }
-    revealVideoWhenReady(videoEl, DEFAULT_VIDEO_SRC);
-    try {
-      const playPromise = videoEl.play();
-      if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
-    } catch (error) {
-      // 保持封面托底
-    }
+    showVideo(videoEl, DEFAULT_VIDEO_SRC);
   } else if (mode === 'gradient') {
     if (cover) {
       cover.classList.add('is-hidden');
