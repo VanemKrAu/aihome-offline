@@ -1,0 +1,11 @@
+{
+  "name": "aihome-offline",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/audit-offline.mjs && node tests/verify-quotes.mjs && node tests/verify-lunar.mjs",
+    "verify:lunar": "node tests/verify-lunar.mjs",
+    "verify:quotes": "node tests/verify-quotes.mjs",
+    "audit:offline": "node tests/audit-offline.mjs"
+  }
+}

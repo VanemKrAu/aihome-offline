@@ -1,0 +1,34 @@
+# 私有备份、用户本机数据与逆向分析产物（绝不入库）
+raw-backup/
+extracted-assets/
+analysis/
+scripts/
+
+# 本地临时目录、依赖与缓存
+.agent_tmp/
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+*.log
+
+# 系统与编辑器文件
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# 测试生成物与依赖原版闭源包的中间数据
+tests/lunar-oracle.json
+tests/lunar-derived.json
+tests/browser-test-report.json
+tests/offline-audit.json
+tests/quotes-audit.json
+
+# 不再推送的内置默认壁纸文件（默认背景已改为纯 CSS 渐变）
+extension/assets/default-wallpaper.mp4
+extension/assets/default-wallpaper-cover.png

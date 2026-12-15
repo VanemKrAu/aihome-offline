@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "AiHome 离线极简版",
+  "version": "2.0.0",
+  "description": "100% 本地离线运行的极简起始页：时钟、农历、每日一言、本地搜索与本地壁纸。",
+  "icons": {
+    "16": "assets/icons/icon16.png",
+    "48": "assets/icons/icon48.png",
+    "128": "assets/icons/icon128.png"
+  },
+  "chrome_url_overrides": {
+    "newtab": "newtab.html"
+  },
+  "permissions": [],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  }
+}
