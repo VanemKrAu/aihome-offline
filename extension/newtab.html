@@ -3,15 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="dark">
   <title>新标签页</title>
   <link rel="icon" type="image/png" href="assets/icons/icon16.png">
   <link rel="stylesheet" href="css/style.css">
+  <script src="js/engines-sync.js"></script>
+  <script src="js/boot.js"></script>
+  <script src="js/lunar-data.js"></script>
+  <script src="js/lunar-sync.js"></script>
 </head>
 <body>
   <div id="bg-stage" aria-hidden="true">
-    <video id="bg-video" class="bg-media is-hidden" autoplay muted loop playsinline preload="none"></video>
+    <img id="bg-cover" class="bg-media is-hidden" alt="">
     <img id="bg-image" class="bg-media is-hidden" alt="">
+    <video id="bg-video" class="bg-media is-hidden" autoplay muted loop playsinline preload="auto"></video>
   </div>
   <div id="bg-mask" aria-hidden="true"></div>
 
@@ -19,7 +24,7 @@
     <div class="minimalism">
       <section class="clock-wrap" aria-label="时钟与日期">
         <div id="clock" class="clock" aria-live="off">
-          <span id="clock-time" class="clock-time">00 : 00 : 00</span>
+          <span id="clock-time" class="clock-time"></span>
           <span id="clock-ampm" class="clock-ampm"></span>
         </div>
         <div id="date-line" class="date-line" aria-live="off"></div>
@@ -47,12 +52,12 @@
     <section id="search-section" class="search-section" aria-label="搜索">
       <form id="search-form" class="search-box" autocomplete="off">
         <button type="button" id="engine-btn" class="engine-btn" aria-label="切换搜索引擎" aria-haspopup="listbox" aria-expanded="false" title="切换搜索引擎">
-          <img id="engine-icon" class="engine-icon" src="assets/engines/bing.png" alt="">
+          <img id="engine-icon" class="engine-icon" alt="">
           <svg class="chevron" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
             <path d="M2.5 4.3 6 7.8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </button>
-        <input id="search-input" class="search-input" type="text" name="q" placeholder="搜索，或输入网址" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="搜索内容">
+        <input id="search-input" class="search-input" type="text" name="q" placeholder="" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="搜索内容">
         <button type="submit" id="search-submit" class="search-submit" aria-label="搜索" title="搜索">
           <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
             <circle cx="10.8" cy="10.8" r="6.6" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -70,6 +75,8 @@
       </div>
     </section>
   </main>
+
+  <script src="js/prepaint.js"></script>
 
   <button type="button" id="settings-btn" class="settings-btn" title="设置" aria-label="打开设置">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">

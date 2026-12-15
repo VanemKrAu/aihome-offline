@@ -8,7 +8,10 @@
 
 - 纯本地离线重构版浏览器新标签页扩展（Manifest V3、原生 HTML/CSS/ES Modules、无构建步骤）。
 - 1:1 极简界面：时钟、日期/农历副标题、每日一言、居中搜索框与右上角设置齿轮。
-- 默认静谧背景：纯 CSS 深海蓝黑渐变（`radial-gradient` / `linear-gradient`，不依赖图片或视频文件，零请求、零 404）；设置抽屉保留同款渐变缩略图「默认静谧背景」卡片。
+- 双模式默认背景：无本地媒体时使用纯 CSS 深海蓝黑渐变（`radial-gradient` / `linear-gradient`，不依赖图片或视频文件，零请求、零 404）；若本地 `extension/assets/` 存在 `default-wallpaper.mp4`（及可选封面 `default-wallpaper-cover.png`，均已 `.gitignore` 忽略），通过 `chrome.runtime.getPackageDirectoryEntry` 静默检测并自动全屏静音循环播放视频，设置卡片优先展示封面；缺失时无控制台错误回退渐变卡片。
+- 首帧防闪烁与布局稳定：新增同步 `js/boot.js`（`<head>`）、`js/prepaint.js`（主内容 DOM 后）、同步经典引擎脚本 `js/engines-sync.js`（`engines.js` 薄 ESM wrapper，修正非必应 `.svg` 引擎首帧误用 `.png` 的问题）与同步经典农历脚本 `js/lunar-data.js` / `js/lunar-sync.js`（`lunar.js` 保留薄 ESM wrapper），在 First Paint 前完成真实时钟、完整公历+农历日期行、每日/随机预抽/兜底语录、正确引擎图标/placeholder、搜索框外观与背景状态；默认底色改为深暗 `#050911`，`<meta name="color-scheme" content="dark">` + CSS `color-scheme: dark` 防止系统浅色白闪；`html.is-booting` 在首帧禁用全部过渡/动画并通过双 rAF 恢复；移除 `00 : 00 : 00` 占位与媒体 opacity 淡入；`.minimalism` 固定为 `width: min(1040px, 90vw); align-items: center; pointer-events: none`，`.clock`/`.date-line` 设固定 `min-height`，消除内容异步插入导致的整体重排跳动；`prefers-reduced-motion: reduce` 下降低动效；移除 HTML 硬编码引擎图标/placeholder，引擎浮层图标仅在打开时加载。
+- 每日/随机一言首帧缓存：新增 `aihome_offline_quote_cache_v1`（每日同一天缓存）与 `aihome_offline_next_quote_v1`（随机模式预抽下一句）；`prepaint.js` 首帧直接填入 `#quote-text` 与 `#quote-from`，`app.js` 加载语录后每日模式同缓存跳过 DOM 写入、随机模式保持当前句并后台预抽下一次使用。修复 `startClock()` 初始 tick 提前用空语录库覆盖缓存、以及手动换句后重新打开被日期目标覆盖的问题。
+- 背景封面垫底与自定义预览：`#bg-stage` 内新增独立 `<img id="bg-cover">` 垫底层，本地视频不再使用 `<video poster>`；视频等 `playing/canplay/loadeddata` 真正就绪后才无动画覆盖到封面上；自定义壁纸缩略图 DataURL 缓存到 `aihome_offline_custom_preview_v1`，新开标签页在 IndexedDB 读取完成前先用轻量预览图铺底；自定义图片额外等待 `img.decode()`（失败回退 `load`）完全解码后才显示覆盖，高清视频同样等真正播放后再覆盖。
 - 本地壁纸库：支持通过「导入本地壁纸」选择本地 JPG / PNG / WebP / GIF / MP4 / WebM 图片或视频，自动生成缩略图并存储于 IndexedDB `AiHomeOfflineDB -> wallpapers`，支持点击切换与删除。
 - 本地视频缩略图生成（截取 0.2 秒处帧）与图片缩略图生成，最大边长 560px。
 - 背景遮罩暗度（0–80%）、背景模糊度（0–20px）、搜索框宽度/高度/圆角/透明度/垂直位置微调。
@@ -39,5 +42,5 @@
 
 - 语录校验：437 条、437 个唯一正文，出处格式与黑名单配对检查 0 失败。
 - 农历校验：`tests/verify-lunar.mjs` 固定关键日期断言 0 失败；开发阶段另以 73,414 天全量 oracle 核对通过（该 6.2MB oracle 源自原版闭源扩展包，不随仓库分发，已列入 `.gitignore`）。
-- 离线审计：扫描扩展 14 个文本文件，17 处 URL 命中全部为白名单（SVG 命名空间、搜索模板、用户输入 URL 归一化），0 违规。
-- 端到端浏览器测试：22 项检查通过，0 console error、0 page error、0 外部请求、0 失败请求。
+- 离线审计：扫描扩展 18 个文本文件，17 处 URL 命中全部为白名单（SVG 命名空间、搜索模板、用户输入 URL 归一化），0 违规。
+- 端到端浏览器测试：主流程检查、每日/随机首帧零跳变抓帧、布局坐标零位移、SVG 引擎首帧、多设置组合与自定义语录首帧、自定义预览首帧托底、`is-booting`/减弱动效、本地视频封面托底与“无本地默认媒体回退渐变”场景全部通过，0 console error、0 page error、0 外部请求、0 失败请求。

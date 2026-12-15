@@ -2,33 +2,36 @@
 
 ## 1. 总览
 
-`AiHome Offline` 是一个无需构建步骤的 Manifest V3 新标签页扩展：浏览器直接加载 `extension/` 目录，`newtab.html` 通过原生 ES Module 加载 `js/app.js`，所有计算、存储与展示都在本地浏览器完成，没有后台脚本、内容脚本、远程 API 或第三方运行时依赖。
+`AiHome Offline` 是一个无需构建步骤的 Manifest V3 新标签页扩展：浏览器直接加载 `extension/` 目录；`newtab.html` 先以同步普通脚本加载 `js/engines-sync.js`、`js/boot.js`、`js/lunar-data.js`、`js/lunar-sync.js` 与 `js/prepaint.js` 完成首帧前初始化，再通过原生 ES Module 加载 `js/app.js`；所有计算、存储与展示都在本地浏览器完成，没有后台脚本、内容脚本、远程 API 或第三方运行时依赖。
 
 ## 2. 模块职责
 
 | 文件 | 职责 |
 | --- | --- |
 | `extension/manifest.json` | MV3 清单：声明 `chrome_url_overrides.newtab = newtab.html`、版本 `2.0.0`、`permissions: []`、扩展页 CSP `script-src 'self'; object-src 'self';`，无 `host_permissions` / `background` / `update_url`。 |
-| `extension/newtab.html` | 页面结构：纯 CSS 渐变背景层（预置隐藏的本地图片/视频元素用于导入壁纸）与遮罩层、`.minimalism` 内的时钟/日期/每日一言、居中搜索框与引擎/历史浮层、设置齿轮、四组设置抽屉（壁纸与外观、时钟与一言、搜索设置、数据备份与关于）、隐藏文件选择器与 toast。 |
-| `extension/css/style.css` | 全部样式：CSS 变量（`--default-bg` 深海渐变、`--search-*`、`--font-sans`、背景相关变量）、1:1 极简排版、默认渐变缩略图卡片、搜索框/浮层/设置抽屉/响应式规则。 |
-| `extension/js/app.js` | 应用主逻辑：设置与其他 localStorage 数据的读取/校验/持久化、时钟与日期渲染、每日一言选择与自定义语录、搜索引擎与本地历史、URL 识别与跳转、默认渐变/本地壁纸切换与导入删除、设置 JSON 导入导出/重置、事件绑定与初始化。 |
+| `extension/newtab.html` | 页面结构：`<meta name="color-scheme" content="dark">`；深暗底色 `#050911` 背景层（`#bg-cover` 垫底、`#bg-image` 自定义图、`#bg-video` 视频三层，默认隐藏）与遮罩层、`.minimalism` 内的时钟/日期/每日一言、居中搜索框与引擎/历史浮层、设置齿轮、四组设置抽屉（壁纸与外观、时钟与一言、搜索设置、数据备份与关于）、隐藏文件选择器与 toast；`#engine-icon` 不写死 `src`、输入框初始 placeholder 为空，避免预加载错误图标；`<head>` 同步引入 `js/engines-sync.js`、`js/boot.js`、`js/lunar-data.js`、`js/lunar-sync.js`，主内容 DOM 后同步引入 `js/prepaint.js`。时钟/日期/一言初始节点留空，不写死占位文本。 |
+| `extension/css/style.css` | 全部样式：`color-scheme: dark`；CSS 变量（`--default-bg` 深海渐变、`--search-*`、`--font-sans`、背景相关变量）、`html.is-booting` 首帧禁用全部 `transition/animation`、`prefers-reduced-motion` 降低动效、`#bg-stage` 默认深暗底色与 `.bg-stage--gradient` 门控渐变、固定宽度 `min(1040px, 90vw)` 的 `.minimalism` 防跳动布局、固定最小高度、默认渐变缩略图卡片、搜索框/浮层/设置抽屉/响应式规则；媒体元素无 opacity 淡入过渡。 |
+| `extension/js/boot.js` | 同步首帧前脚本（普通脚本，无 `defer/module`）：给 `html` 加 `is-booting` 禁用首帧过渡；读取 `localStorage` 中的设置、默认媒体探测缓存、自定义壁纸轻量预览缓存与当前壁纸类型，设置遮罩/模糊/搜索框外观 CSS 变量与深暗底色，并设置 `html[data-bg-mode]`（`video` / `gradient` / `custom` / `pending`）。 |
+| `extension/js/prepaint.js` | DOM 解析后、首次绘制前同步执行：写入真实时钟；调用同步农历计算 `window.AiHomeLunar.getDateInfo` + `formatDateLine` 写入完整日期/农历/节气/日程行；按模式从 `aihome_offline_quote_cache_v1` 或 `aihome_offline_next_quote_v1` 填入 `#quote-text` 与 `#quote-from`（首次兜底默认句）；从同步 `window.AiHomeEngines` 取当前引擎元数据，首帧前写入正确 `.png/.svg` 图标与 placeholder（不依赖缓存、不写死 `.png`）；同步设置搜索框/一言显隐；按 `data-bg-mode` 显示 `#bg-cover` 封面（默认封面或自定义预览 DataURL），给 `#bg-video` 设 `src` 并等待 `playing/canplay` 后覆盖显示，或在已确认渐变模式时添加 `.bg-stage--gradient`；其他情况保持 `#050911` 深暗静默底色；双 `requestAnimationFrame` 后移除 `is-booting` 恢复交互过渡。 |
+| `extension/js/app.js` | 应用主逻辑：设置与其他 localStorage 数据的读取/校验/持久化、本地默认媒体检测（`detectDefaultAssets()`）与缓存复核、时钟与日期渲染（相等时跳过 DOM 写入）、每日/随机语录缓存与预抽、自定义语录、搜索引擎与本地历史（引擎浮层仅在打开时渲染图标，避免隐藏请求全部图标）、URL 识别与跳转、默认双模式背景/本地壁纸切换、自定义图片 `img.decode()` 解码完成后才显示覆盖（视频等真正播放后显示）、自定义预览缓存与导入删除、设置 JSON 导入导出/重置、事件绑定与初始化。同步初始化在任何 `await` 之前完成。 |
 | `extension/js/db.js` | IndexedDB 封装：打开/升级 `AiHomeOfflineDB`，读写删除 `wallpapers` 对象仓库，生成图片与视频缩略图。 |
-| `extension/js/engines.js` | 8 个引擎定义（`key`、`label`、`shortLabel`、本地图标路径、`searchUrl` 模板），默认引擎为 `bing`，`getEngine()` 对未知 key 兜底返回第一个引擎。 |
-| `extension/js/lunar.js` | 1900–2100 公历转农历：依据 `lunar-data.js` 的年表、节气表与锚点计算农历年月日、闰月、干支、生肖、节气与节日。 |
-| `extension/js/lunar-data.js` | 由原版农历计算结果派生的离线数据表：`LUNAR_BASE_YEAR`、`LUNAR_END_YEAR`、`LUNAR_YEAR_HEX`、`SOLAR_TERMS`、`SOLAR_TERM_ORDER`、`DAY_GZ_ANCHOR`、`LUNAR_ANCHOR`。 |
+| `extension/js/engines-sync.js` | 同步经典脚本，挂载 `globalThis.AiHomeEngines`：8 个引擎定义（`key`、`label`、`shortLabel`、本地图标路径 `.png/.svg`、`searchUrl` 模板），默认 `bing`，`getEngine()` 对未知 key 兜底返回第一个引擎。 |
+| `extension/js/engines.js` | 薄 ES Module wrapper：副作用导入 `engines-sync.js` 后重新导出 `globalThis.AiHomeEngines` 的 API，供 `app.js` 复用。 |
+| `extension/js/lunar-data.js` | 同步经典数据脚本（无 ESM 语法），挂载 `globalThis.AiHomeLunarData`：`LUNAR_BASE_YEAR`、`LUNAR_END_YEAR`、`LUNAR_YEAR_HEX`、`SOLAR_TERMS`、`SOLAR_TERM_ORDER`、`DAY_GZ_ANCHOR`、`LUNAR_ANCHOR`。 |
+| `extension/js/lunar-sync.js` | 同步经典算法脚本，挂载 `globalThis.AiHomeLunar`：1900–2100 公历转农历、闰月、干支、生肖、二十四节气、节日与 `formatDateLine()`；浏览器首帧可直接调用。 |
+| `extension/js/lunar.js` | 薄 ES Module wrapper：通过副作用导入 `lunar-data.js` / `lunar-sync.js` 后重新导出 `globalThis.AiHomeLunar` 的 API，供 `app.js` 与 Node 的 `verify-lunar.mjs` 复用。 |
 | `extension/data/quotes.json` | 437 条本地校对语录，JSON 数组，字段为 `hitokoto`、`from`、`creator`。 |
-| `extension/assets/` | 本地静态资源：扩展图标（16/48/128 PNG）与 8 个引擎图标（PNG/SVG）；不包含内置壁纸图片或视频文件。 |
+| `extension/assets/` | 仓库内静态资源：扩展图标（16/48/128 PNG）与 8 个引擎图标（PNG/SVG）；可选的本地默认媒体 `default-wallpaper.mp4` 与 `default-wallpaper-cover.png` 不纳入 Git（已被 `.gitignore` 忽略），由用户按需放置并自动检测启用。 |
 
 ## 3. 启动与数据流
 
-`app.js` 的 `init()` 顺序：
+首帧关键路径：
 
-1. 把 `ENGINES` 写入设置面板的 `<select id="engine-select">`。
-2. `syncSettingsUI()`：把设置同步到所有开关、滑块、下拉框、显示/隐藏区域，并调用 `applyAppearanceVars()` 写入 CSS 变量，渲染时钟与日期。
-3. `updateEngineUI()`：更新引擎图标、输入框 placeholder、渲染引擎浮层。
-4. `renderCustomQuotes()`、`bindEvents()`、`applyAppearanceVars()`、`applyWallpaper()`、`renderWallpapers()`。
-5. `startClock()`：每秒对齐当前毫秒调度 `renderClock()`；跨日期时刷新日期并重选每日一句。
-6. `await loadQuotes()` 读取本地 `./data/quotes.json`，按 `quoteMode` 选择每日一句或随机一句。
+1. `<head>` 中同步加载 `engines-sync.js`、`boot.js`、`lunar-data.js`、`lunar-sync.js`：给 `html` 加 `is-booting` 禁用首帧过渡；读取 `aihome_offline_settings_v1`、`aihome_offline_default_assets_v1`、`aihome_offline_custom_preview_v1` 缓存并设置 CSS 变量/背景模式；若当前自定义壁纸或缓存缺失，背景保持 `#050911`，不提前显示渐变。
+2. 主内容 DOM 后同步 `prepaint.js`：写入真实时钟；用同步 `AiHomeLunar` 直接算出完整公历+农历+节气+节日行；读取每日语录缓存或随机预抽下一句缓存写入 `#quote-text`/`#quote-from`；用同步 `AiHomeEngines` 写入正确的 `.png/.svg` 引擎图标与 placeholder；缓存命中本地视频时立即显示 `#bg-cover` 封面并设置 `video.src`（视频层等 `playing/canplay` 后覆盖显示），缓存命中无视频且默认壁纸时才添加 `.bg-stage--gradient`；自定义壁纸先显示轻量预览 DataURL `#bg-cover`；双 rAF 后移除 `is-booting`。
+3. ES Module `app.js` 的 `init()` 在任何 `await` 之前同步完成：`syncSettingsUI()`、`updateEngineUI()`（写入引擎 UI 缓存）、`renderCustomQuotes()`、`bindEvents()`、`applyAppearanceVars()`、`currentQuote = getInitialQuote()`、`startClock()`；缓存已知或自定义壁纸时立即调用 `applyWallpaper()`。
+4. 随后才异步执行 `loadQuotes()` 与 `detectDefaultAssets()`；每日模式若存在同日有效缓存且与当前显示一致则直接保留不写 DOM，否则按日期哈希选取；随机模式保留当前显示句并用后台预抽下一句写入 `aihome_offline_next_quote_v1`；默认媒体探测结果写入 `aihome_offline_default_assets_v1` 缓存（含 `hasVideo`、`hasCover`、`activeWallpaperId`）并复核本地文件是否存在。
+5. `startClock()`：初始化时先记录当日 `lastDateKey` 防止无意义重写；每秒对齐当前毫秒调度 `renderClock()`（文字相等时不写 DOM）；跨日期时刷新日期并重选每日一句。
 
 搜索提交 `submitSearch()`：
 
@@ -36,11 +39,11 @@
 - 否则拼接当前引擎的 `searchUrl + encodeURIComponent(query)`，并按设置写入本地历史（最多 12 条）。
 - 根据 `searchOpenMode` 在当前标签页（`window.location.href`）或新标签页（`window.open(url, '_blank', 'noopener,noreferrer')`）打开。
 
-每日一言选择：
+每日一言选择与首帧预抽：
 
-- 每日一句模式用 `hashString(YYYY-MM-DD)` 对内置语录 + 自定义语录总数取模，保证同一天稳定。
-- 随机模式使用 `Math.random()`，`refreshQuote()` 时避免连续重复。
-- 加载失败时回退到 `app.js` 中的 3 条兜底语录。
+- 每日一句模式：`prepaint.js` 读取 `aihome_offline_quote_cache_v1`（`{ mode: 'daily', date, hitokoto, from, creator }`）直接填入首帧；`app.js` 加载 437 条语录后，若存在同日有效缓存且与当前显示一致则保持 DOM 不变，否则用 `hashString(YYYY-MM-DD)` 对内置 + 自定义语录取模并写入缓存。手动刷新或跨日时同步更新缓存。
+- 随机模式：切换/刷新时在后台预抽下一句写入 `aihome_offline_next_quote_v1`；下次新开标签页 `prepaint.js` 消费该预抽句并首帧显示；`app.js` 加载语录后**不改当前显示句**，只在后台再随机抽一条（避开当前句）覆盖 `aihome_offline_next_quote_v1` 留给下一次打开。
+- 首次无任何缓存时 `prepaint.js` 使用内置兜底句（今日每日句 `长风破浪会有时，直挂云帆济沧海。` / `《行路难·其一》 · 李白`）；加载失败时回退到 `app.js` 的 3 条兜底语录。
 
 ## 4. 本地存储 Schema
 
@@ -51,6 +54,11 @@
 | `aihome_offline_settings_v1` | JSON 对象 | 设置项，读取时经 `sanitizeSettings()` 做类型与边界校验。 |
 | `aihome_offline_custom_quotes_v1` | JSON 数组 | 自定义语录列表，每项 `{ hitokoto, from, creator }`；读取时 trim 并按 `hitokoto` 去重。 |
 | `aihome_offline_search_history_v1` | JSON 数组 | 搜索历史，每项 `{ query, time }`，按最近优先保存，最多 12 条（`MAX_HISTORY = 12`）。 |
+| `aihome_offline_default_assets_v1` | JSON 对象 | 本地默认媒体探测缓存：`{ hasVideo, hasCover, activeWallpaperId }`，供 `boot.js`/`prepaint.js` 首帧前判断背景模式。 |
+| `aihome_offline_quote_cache_v1` | JSON 对象 | 每日一句缓存 `{ mode: 'daily', date: 'YYYY-MM-DD', hitokoto, from, creator }`，首帧直接显示并避免二次改写。 |
+| `aihome_offline_next_quote_v1` | JSON 对象 | 随机模式预抽下一句 `{ hitokoto, from, creator }`，首帧显示当前句，加载后后台预抽下下次。 |
+| `aihome_offline_custom_preview_v1` | JSON 对象 | 当前自定义壁纸的轻量缩略图缓存 `{ id, kind, dataUrl }`（DataURL 上限约 360KB），用于 IndexedDB 读取前首帧托底。 |
+| `aihome_offline_engine_ui_v1` | JSON 对象 | 搜索引擎 UI 缓存 `{ key, label, shortLabel, icon }`，供 `prepaint.js` 首帧前同步引擎图标与 placeholder。 |
 
 `aihome_offline_settings_v1` 字段（与 `DEFAULT_SETTINGS` / `sanitizeSettings()` 一致）：
 
@@ -72,7 +80,7 @@
 | `showSearchHistory` | `true` | boolean | 是否记录并展示本地搜索历史 |
 | `mask` | `0` | 0–80 | 背景遮罩暗度（%），映射为 `--bg-mask-alpha = mask / 100` |
 | `blur` | `0` | 0–20 | 背景模糊度（px），映射为 `--bg-blur`，并联动 `--bg-scale = 1 + blur * 0.009` |
-| `wallpaperId` | `'default'` | `'default'` 或壁纸记录 id | 当前壁纸；`'default'` 表示纯 CSS 默认静谧渐变背景，不占用 IndexedDB 记录 |
+| `wallpaperId` | `'default'` | `'default'` 或壁纸记录 id | 当前壁纸；`'default'` 表示内置默认背景（检测到本地 `assets/default-wallpaper.mp4` 时为视频，否则为纯 CSS 渐变），不占用 IndexedDB 记录 |
 
 设置导入/导出：
 
@@ -120,13 +128,17 @@
 
 以下数值为原版实机在 1600×900 下的计算样式/坐标，也即当前 `style.css` 的默认值：
 
-- 默认背景：`#bg-stage` 使用 `--default-bg` 纯 CSS 深海渐变（两层 `radial-gradient` 微光 + 一层 `linear-gradient` 深蓝黑底），不加载任何图片或视频；设置抽屉的「默认静谧背景」卡片以 `.wp-default-preview` 复用同一渐变。仅当用户导入并选中本地壁纸时，才通过 Blob URL 显示 `#bg-image` 或 `#bg-video`；切回默认时隐藏并清空媒体元素。
+- 默认背景三层与双模式：`#bg-stage` 默认深暗 `#050911`，仅确认无本地视频的默认模式时才加 `.bg-stage--gradient` 使用 `--default-bg` 深海渐变（两层 `radial-gradient` 微光 + 一层 `linear-gradient` 深蓝黑底）。`#bg-stage` 内按 DOM 顺序放置 `#bg-cover`（独立封面/自定义预览垫底层）、`#bg-image`（自定义图片）、`#bg-video`（视频层，不使用 `poster` 属性）：
+  - 检测到默认 MP4：`prepaint.js` 首帧前立即显示 `#bg-cover`（`assets/default-wallpaper-cover.png`）并设置 `#bg-video` 的 `src`；`#bg-video` 先保持隐藏，仅在 `playing/canplay/loadeddata` 且 `readyState >= 2 && videoWidth > 0 && !paused` 时立即移除 `is-hidden` 覆盖到封面上，无延迟动画、无黑闪；设置抽屉默认卡片显示封面图、徽标「内置视频」与名称「默认动态壁纸」。
+  - 未检测到 MP4：隐藏 `#bg-cover`/`#bg-image`/`#bg-video`，显示 CSS 渐变；设置抽屉默认卡片使用 `.wp-default-preview` 渐变缩略图，显示「内置渐变」与「默认静谧背景」。
+  - 用户导入并选中本地壁纸时：若存在匹配的 `aihome_offline_custom_preview_v1` 缩略图则首帧先铺在 `#bg-cover`；图片等待新 Blob URL 经 `img.decode()`（失败回退 `load`）完全解码后才移除 `#bg-image` 的 `is-hidden` 覆盖显示，视频同样等 `playing/canplay/loadeddata` 且 `readyState >= 2 && videoWidth > 0 && !paused` 后再覆盖显示；`#bg-cover` 持续托底，切回默认时按双模式重新渲染。
+  - 本地默认检测由 `detectDefaultAssets()` 通过 `chrome.runtime.getPackageDirectoryEntry` + `root.getFile(path, { create: false })` 完成（`NotFoundError` 仅回调返回 `false`，不产生 console/page error，也不请求缺失文件）。
 - 全局字体：`--font-sans: "Segoe UI", Arial, "Microsoft Yahei", sans-serif`；`body` 字号 14px、字重 400。
-- 主内容容器 `.minimalism`：`position: absolute; top: 15%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 180px; width: max-content; max-width: 90vw; color: #fff; text-align: center`。宽度随最宽子元素（一言文本）收缩，时钟与日期随容器水平居中。
-- `.clock-wrap`：flex 纵列，`gap: 10px`。
-  - `.clock`：80px / 700 / `line-height: normal` / `letter-spacing: normal` / 居中对齐 / 无文字阴影；文本为 `HH : mm : ss`（关闭秒数时为 `HH : mm`），12 小时制追加 16px 的上午/下午标记。
-  - `.date-line`：16px / 400 / 居中 / 无阴影；开启农历时显示 `YYYY 年 M 月 D 日 星期X <desc> · <state>`，`desc` 依次取节气、初一月份（十一月显示“冬月”）、长度小于 4 的节日或农历日名，`state` 为最后一个节日或“今天无日程”；关闭农历时只显示公历与星期。
-- 每日一言 `.quote-section`：相对定位，`padding: 20px`，`margin-top: -20px`，28px / 400 / 居中 / 无阴影；默认仅显示正文，无引号与出处行。
+- 主内容容器 `.minimalism`：`position: absolute; top: 15%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 180px; width: min(1040px, 90vw); align-items: center; pointer-events: none; color: #fff; text-align: center`。固定宽度确保时钟、日期、每日一言各自独立水平居中，不因任意文本长度变化影响时钟或容器 X/Y 坐标；`.clock-wrap` 与 `.quote-section` 设 `pointer-events: auto`。
+- `.clock-wrap`：flex 纵列，`align-items: center`，`gap: 10px`。
+  - `.clock`：80px / 700 / `line-height: normal` / `letter-spacing: normal` / 居中对齐 / 无文字阴影 / `min-height: 1.325em`（1600×900 下高度 106px）；文本为 `HH : mm : ss`（关闭秒数时为 `HH : mm`），12 小时制追加 16px 的上午/下午标记。
+  - `.date-line`：16px / 400 / 居中 / 无阴影 / `min-height: 1.3125em`（高度 21px）；开启农历时显示 `YYYY 年 M 月 D 日 星期X <desc> · <state>`，`desc` 依次取节气、初一月份（十一月显示“冬月”）、长度小于 4 的节日或农历日名，`state` 为最后一个节日或“今天无日程”；关闭农历时只显示公历与星期。由于 `prepaint.js` 同步计算完整日期，首帧即占满固定高度。
+- 每日一言 `.quote-section`：相对定位，`padding: 20px`，`margin-top: -20px`，`min-height: 77px`，28px / 400 / 居中 / 无阴影；默认仅显示正文，无引号与出处行。首帧文本由 `prepaint.js` 从每日缓存/随机预抽/默认兜底句同步写入，后续加载完成不改写 DOM。
   - 悬停胶囊 `.quote-hover-pill`：`position: absolute; bottom: -20px; right: 40px; padding: 4px 16px; border-radius: 31px; background: rgba(255,255,255,0.5); backdrop-filter: blur(20px); gap: 4px`，默认 `opacity: 0`，悬停或获得焦点时显示；出处标签仅在非空时显示；复制/换一句按钮 32×32、颜色 `#333`、悬停底色 `rgba(43,42,42,0.12)`。
 - 搜索框外层 `.search-section`：`position: absolute; top: var(--search-top, 36vh); left: 50%; transform: translateX(-50%); width: var(--search-width, 38vw); height: var(--search-height, 64px); padding: 6px 8px; max-width: 85vw; min-width: 240px`。
   - 内层 `.search-box`：宽高 100%（默认 1600×900 下为 592×52）、圆角 `var(--search-radius, 30px)`、背景 `rgba(255,255,255,var(--search-opacity, 0.8))`、默认无边框无阴影无 `backdrop-filter`；聚焦时背景纯白并显示阴影 `0 6px 8px -2px rgba(0,0,0,0.35)`。

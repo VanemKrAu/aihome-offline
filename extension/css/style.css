@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --accent: #34e3a5;
   --accent-strong: #1fcf92;
   --text-white: #ffffff;
@@ -27,6 +28,14 @@
   box-sizing: border-box;
 }
 
+html.is-booting,
+html.is-booting *,
+html.is-booting *::before,
+html.is-booting *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
 html,
 body {
   width: 100%;
@@ -34,7 +43,7 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background: #080b10;
+  background: #050911;
   color: var(--text-white);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -81,6 +90,10 @@ button {
   inset: 0;
   z-index: 0;
   overflow: hidden;
+  background: #050911;
+}
+
+#bg-stage.bg-stage--gradient {
   background: var(--default-bg);
 }
 
@@ -93,7 +106,7 @@ button {
   object-position: center;
   filter: blur(var(--bg-blur));
   transform: scale(var(--bg-scale));
-  transition: filter 0.18s ease, transform 0.18s ease, opacity 0.45s ease;
+  transition: filter 0.18s ease, transform 0.18s ease;
   will-change: filter, transform;
 }
 
@@ -123,8 +136,9 @@ button {
   display: flex;
   flex-direction: column;
   gap: 180px;
-  width: max-content;
-  max-width: 90vw;
+  width: min(1040px, 90vw);
+  align-items: center;
+  pointer-events: none;
   color: #ffffff;
   text-align: center;
 }
@@ -132,10 +146,12 @@ button {
 .clock-wrap {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 10px;
   width: 100%;
   text-align: center;
   user-select: none;
+  pointer-events: auto;
 }
 
 .clock {
@@ -152,6 +168,7 @@ button {
   text-align: center;
   text-shadow: none;
   text-rendering: auto;
+  min-height: 1.325em;
 }
 
 .clock-time {
@@ -188,6 +205,7 @@ button {
   line-height: normal;
   text-align: center;
   text-shadow: none;
+  min-height: 1.3125em;
 }
 
 /* ---------- 搜索框 ---------- */
@@ -504,6 +522,8 @@ button {
   line-height: normal;
   text-align: center;
   text-shadow: none;
+  min-height: 77px;
+  pointer-events: auto;
   cursor: pointer;
   user-select: none;
   outline: none;
@@ -1411,6 +1431,8 @@ textarea:focus-visible {
   *::before,
   *::after {
     animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }

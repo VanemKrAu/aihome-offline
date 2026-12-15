@@ -1,4 +1,4 @@
-import { getDateInfo } from './lunar.js';
+import { getDateInfo, formatDateLine } from './lunar.js';
 import { ENGINES, DEFAULT_ENGINE_KEY, getEngine } from './engines.js';
 import {
   getAllWallpapers,
@@ -11,6 +11,13 @@ const SETTINGS_KEY = 'aihome_offline_settings_v1';
 const CUSTOM_QUOTES_KEY = 'aihome_offline_custom_quotes_v1';
 const HISTORY_KEY = 'aihome_offline_search_history_v1';
 const MAX_HISTORY = 12;
+const DEFAULT_VIDEO_SRC = 'assets/default-wallpaper.mp4';
+const DEFAULT_COVER_SRC = 'assets/default-wallpaper-cover.png';
+const DEFAULT_ASSET_CACHE_KEY = 'aihome_offline_default_assets_v1';
+const QUOTE_CACHE_KEY = 'aihome_offline_quote_cache_v1';
+const NEXT_QUOTE_KEY = 'aihome_offline_next_quote_v1';
+const CUSTOM_PREVIEW_CACHE_KEY = 'aihome_offline_custom_preview_v1';
+const ENGINE_UI_CACHE_KEY = 'aihome_offline_engine_ui_v1';
 
 const DEFAULT_SETTINGS = Object.freeze({
   showSeconds: true,
@@ -33,9 +40,9 @@ const DEFAULT_SETTINGS = Object.freeze({
 });
 
 const FALLBACK_QUOTES = [
-  { hitokoto: '人的一生，都有一些说不出的秘密，挽不回的遗憾，触不到的梦想。', from: '网络', creator: '佚名' },
-  { hitokoto: '生活明朗，万物可爱；人间值得，未来可期。', from: '网络', creator: '佚名' },
-  { hitokoto: '愿你历尽千帆，归来仍是少年。', from: '网络', creator: '佚名' },
+  { hitokoto: '长风破浪会有时，直挂云帆济沧海。', from: '《行路难·其一》', creator: '李白' },
+  { hitokoto: '生活明朗，万物可爱；人间值得，未来可期。', from: '', creator: '' },
+  { hitokoto: '愿你历尽千帆，归来仍是少年。', from: '', creator: '' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -104,12 +111,229 @@ function loadSettings() {
   }
 }
 
+function readCachedDefaultAssets() {
+  try {
+    const raw = localStorage.getItem(DEFAULT_ASSET_CACHE_KEY);
+    const cached = raw ? JSON.parse(raw) : null;
+    if (cached && typeof cached === 'object' && typeof cached.hasVideo === 'boolean') {
+      return { video: cached.hasVideo, cover: Boolean(cached.hasCover) };
+    }
+  } catch (error) {
+    // 缓存无效时视为未知，等待重新探测
+  }
+  return null;
+}
+
+function writeCachedDefaultAssets(assets) {
+  try {
+    localStorage.setItem(DEFAULT_ASSET_CACHE_KEY, JSON.stringify({
+      hasVideo: Boolean(assets.video),
+      hasCover: Boolean(assets.cover),
+      activeWallpaperId: settings.wallpaperId,
+    }));
+  } catch (error) {
+    // 忽略本地存储异常
+  }
+}
+
+function syncActiveWallpaperCache() {
+  try {
+    const raw = localStorage.getItem(DEFAULT_ASSET_CACHE_KEY);
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    if (cached && typeof cached === 'object') {
+      cached.activeWallpaperId = settings.wallpaperId;
+      localStorage.setItem(DEFAULT_ASSET_CACHE_KEY, JSON.stringify(cached));
+    }
+  } catch (error) {
+    // 忽略本地存储异常
+  }
+}
+
+function readQuoteCache() {
+  try {
+    const raw = localStorage.getItem(QUOTE_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function persistDailyQuote(quote, date = new Date()) {
+  try {
+    localStorage.setItem(QUOTE_CACHE_KEY, JSON.stringify({
+      mode: 'daily',
+      date: dateKeyOf(date),
+      hitokoto: quote.hitokoto,
+      from: quote.from || '',
+      creator: quote.creator || '',
+    }));
+  } catch (error) {
+    // 忽略本地存储异常
+  }
+}
+
+function readNextQuoteCache() {
+  try {
+    const raw = localStorage.getItem(NEXT_QUOTE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function saveNextRandomQuote() {
+  const list = allQuotes();
+  if (!list.length) return;
+  let index = Math.floor(Math.random() * list.length);
+  if (list.length > 1 && currentQuote) {
+    let guard = 0;
+    while (list[index].hitokoto === currentQuote.hitokoto && guard < 8) {
+      index = (index + 1) % list.length;
+      guard++;
+    }
+  }
+  const next = list[index];
+  try {
+    localStorage.setItem(NEXT_QUOTE_KEY, JSON.stringify({
+      hitokoto: next.hitokoto,
+      from: next.from || '',
+      creator: next.creator || '',
+    }));
+  } catch (error) {
+    // 忽略本地存储异常
+  }
+}
+
+function getInitialQuote() {
+  const now = new Date();
+  if (settings.quoteMode === 'random') {
+    const next = normalizeQuote(readNextQuoteCache());
+    if (next) return next;
+  } else {
+    const cached = readQuoteCache();
+    if (cached && cached.mode === 'daily' && cached.date === dateKeyOf(now)) {
+      const quote = normalizeQuote(cached);
+      if (quote) return quote;
+    }
+  }
+  return FALLBACK_QUOTES[0];
+}
+
+function readCustomPreviewCache() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PREVIEW_CACHE_KEY);
+    const cached = raw ? JSON.parse(raw) : null;
+    if (cached && typeof cached === 'object' && typeof cached.id === 'string' && typeof cached.dataUrl === 'string' && cached.dataUrl.startsWith('data:image/')) {
+      return cached;
+    }
+  } catch (error) {
+    // 忽略本地存储异常
+  }
+  return null;
+}
+
+function clearCustomPreviewCache(id) {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PREVIEW_CACHE_KEY);
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    if (!id || (cached && cached.id === id)) {
+      localStorage.removeItem(CUSTOM_PREVIEW_CACHE_KEY);
+    }
+  } catch (error) {
+    // 忽略本地存储异常
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(reader.error || new Error('读取缩略图失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function saveCustomPreviewCache(record) {
+  try {
+    if (!record || !record.id || !record.thumbBlob) return;
+    const dataUrl = await blobToDataUrl(record.thumbBlob);
+    if (!dataUrl.startsWith('data:image/') || dataUrl.length > 360000) return;
+    localStorage.setItem(CUSTOM_PREVIEW_CACHE_KEY, JSON.stringify({
+      id: record.id,
+      kind: record.kind,
+      dataUrl,
+    }));
+  } catch (error) {
+    // 忽略缩略图缓存失败
+  }
+}
+
+function setBackgroundCover(src) {
+  const cover = $('bg-cover');
+  if (!cover) return;
+  if (src) {
+    if (cover.getAttribute('src') !== src) cover.src = src;
+    cover.classList.remove('is-hidden');
+  } else {
+    cover.classList.add('is-hidden');
+    cover.removeAttribute('src');
+  }
+}
+
+function revealVideoWhenReady(video, expectedSrc) {
+  if (window.AiHomePrepaint && typeof window.AiHomePrepaint.revealVideoWhenReady === 'function') {
+    window.AiHomePrepaint.revealVideoWhenReady(video, expectedSrc);
+    return;
+  }
+  const reveal = () => {
+    if (video.getAttribute('src') === expectedSrc && video.readyState >= 2 && video.videoWidth > 0 && !video.paused) {
+      video.classList.remove('is-hidden');
+      video.removeEventListener('playing', reveal);
+      video.removeEventListener('canplay', reveal);
+      video.removeEventListener('loadeddata', reveal);
+    }
+  };
+  video.addEventListener('playing', reveal);
+  video.addEventListener('canplay', reveal);
+  video.addEventListener('loadeddata', reveal);
+  reveal();
+}
+
+async function revealImageWhenDecoded(img, expectedSrc) {
+  if (typeof img.decode === 'function') {
+    try {
+      await img.decode();
+    } catch (error) {
+      // 解码失败时走 load 兜底，不输出控制台错误
+    }
+  }
+  if (img.getAttribute('src') !== expectedSrc) return;
+  if (img.naturalWidth > 0) {
+    img.classList.remove('is-hidden');
+    return;
+  }
+  await new Promise((resolve) => {
+    const finish = () => {
+      if (img.getAttribute('src') === expectedSrc && img.naturalWidth > 0) {
+        img.classList.remove('is-hidden');
+      }
+      resolve();
+    };
+    img.addEventListener('load', finish, { once: true });
+    img.addEventListener('error', () => resolve(), { once: true });
+    if (img.complete) finish();
+  });
+}
+
 function saveSettings() {
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch (error) {
     console.warn('保存本地设置失败：', error);
   }
+  syncActiveWallpaperCache();
 }
 
 function loadCustomQuotes() {
@@ -170,8 +394,10 @@ let lastDateKey = '';
 let clockTimer = null;
 let toastTimer = null;
 let wallpaperObjectUrl = null;
+let customPreviewObjectUrl = null;
 let thumbObjectUrls = [];
 let wallpaperRecords = [];
+let defaultAssets = { video: false, cover: false };
 
 function toast(message, duration = 2200) {
   const el = $('toast');
@@ -195,8 +421,45 @@ function applyAppearanceVars() {
   root.style.setProperty('--search-top', `${settings.searchTop}vh`);
 }
 
+function detectDefaultAssets() {
+  return new Promise((resolve) => {
+    const result = { video: false, cover: false };
+    const runtime = typeof chrome !== 'undefined' && chrome.runtime ? chrome.runtime : null;
+    if (!runtime || typeof runtime.getPackageDirectoryEntry !== 'function') {
+      resolve(result);
+      return;
+    }
+    const finish = () => resolve(result);
+    try {
+      runtime.getPackageDirectoryEntry((root) => {
+        if (runtime.lastError || !root || typeof root.getFile !== 'function') {
+          resolve(result);
+          return;
+        }
+        const hasFile = (path) => new Promise((res) => {
+          try {
+            root.getFile(path, { create: false }, (entry) => res(Boolean(entry && entry.isFile)), () => res(false));
+          } catch (error) {
+            res(false);
+          }
+        });
+        Promise.all([hasFile(DEFAULT_VIDEO_SRC), hasFile(DEFAULT_COVER_SRC)])
+          .then(([video, cover]) => {
+            result.video = video;
+            result.cover = cover;
+            resolve(result);
+          })
+          .catch(finish);
+      });
+    } catch (error) {
+      resolve(result);
+    }
+  });
+}
+
 async function applyWallpaper() {
   applyAppearanceVars();
+  const stage = $('bg-stage');
   const video = $('bg-video');
   const img = $('bg-image');
 
@@ -204,17 +467,42 @@ async function applyWallpaper() {
     URL.revokeObjectURL(wallpaperObjectUrl);
     wallpaperObjectUrl = null;
   }
+  if (customPreviewObjectUrl) {
+    URL.revokeObjectURL(customPreviewObjectUrl);
+    customPreviewObjectUrl = null;
+  }
 
   const showDefault = async () => {
-    video.pause();
-    video.classList.add('is-hidden');
-    video.removeAttribute('poster');
-    if (video.hasAttribute('src')) {
-      video.removeAttribute('src');
-      video.load();
-    }
     img.classList.add('is-hidden');
     img.removeAttribute('src');
+    if (!defaultAssets.video) {
+      stage.classList.add('bg-stage--gradient');
+      setBackgroundCover('');
+      video.pause();
+      video.classList.add('is-hidden');
+      video.removeAttribute('poster');
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+      return;
+    }
+    stage.classList.remove('bg-stage--gradient');
+    setBackgroundCover(defaultAssets.cover ? DEFAULT_COVER_SRC : '');
+    video.removeAttribute('poster');
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.classList.add('is-hidden');
+    if (video.getAttribute('src') !== DEFAULT_VIDEO_SRC) {
+      video.src = DEFAULT_VIDEO_SRC;
+    }
+    revealVideoWhenReady(video, DEFAULT_VIDEO_SRC);
+    try {
+      await video.play();
+    } catch (error) {
+      // 浏览器自动播放策略限制时保持静默，不输出控制台错误
+    }
   };
 
   if (!settings.wallpaperId || settings.wallpaperId === 'default') {
@@ -235,27 +523,43 @@ async function applyWallpaper() {
     return;
   }
 
+  stage.classList.remove('bg-stage--gradient');
+  const cachedPreview = readCustomPreviewCache();
+  if (cachedPreview && cachedPreview.id === record.id) {
+    setBackgroundCover(cachedPreview.dataUrl);
+  } else if (record.thumbBlob) {
+    customPreviewObjectUrl = URL.createObjectURL(record.thumbBlob);
+    setBackgroundCover(customPreviewObjectUrl);
+  } else {
+    setBackgroundCover('');
+  }
+  saveCustomPreviewCache(record).catch(() => {});
+
   wallpaperObjectUrl = URL.createObjectURL(record.blob);
   if (record.kind === 'video') {
     img.classList.add('is-hidden');
     img.removeAttribute('src');
-    video.classList.remove('is-hidden');
     video.removeAttribute('poster');
+    video.classList.add('is-hidden');
     video.pause();
     video.src = wallpaperObjectUrl;
-    video.load();
     video.muted = true;
     video.loop = true;
     video.playsInline = true;
+    revealVideoWhenReady(video, wallpaperObjectUrl);
     video.play().catch(() => {});
   } else {
     video.pause();
     video.classList.add('is-hidden');
-    video.removeAttribute('src');
-    video.load();
+    video.removeAttribute('poster');
+    if (video.hasAttribute('src')) {
+      video.removeAttribute('src');
+      video.load();
+    }
+    img.classList.add('is-hidden');
     img.src = wallpaperObjectUrl;
     img.alt = record.name || '本地壁纸';
-    img.classList.remove('is-hidden');
+    await revealImageWhenDecoded(img, wallpaperObjectUrl);
   }
 }
 
@@ -274,41 +578,26 @@ function renderClock(now = new Date()) {
     String(minute).padStart(2, '0'),
   ];
   if (settings.showSeconds) parts.push(String(second).padStart(2, '0'));
-  $('clock-time').textContent = parts.join(' : ');
-  $('clock-ampm').textContent = ampmText;
-}
-
-function lunarDescOf(info) {
-  const lunar = info.lunar;
-  if (info.jieQi) return info.jieQi;
-  if (lunar.day === 1) {
-    if (lunar.month === 11) return '冬月';
-    return lunar.monthName;
-  }
-  if (info.festivals.length) {
-    const first = info.festivals[0];
-    if (first && first.length < 4) return first;
-  }
-  return lunar.dayName;
+  const clockText = parts.join(' : ');
+  const clockEl = $('clock-time');
+  if (clockEl.textContent !== clockText) clockEl.textContent = clockText;
+  const ampmEl = $('clock-ampm');
+  if (ampmEl.textContent !== ampmText) ampmEl.textContent = ampmText;
 }
 
 function renderDate(now = new Date()) {
   const info = getDateInfo(now.getFullYear(), now.getMonth() + 1, now.getDate());
-  const base = `${info.year} 年 ${info.month} 月 ${info.day} 日 ${info.weekday}`;
-  if (!settings.showLunar) {
-    $('date-line').textContent = base;
-    return;
-  }
-  const desc = lunarDescOf(info);
-  const scheduleText = info.festivals.length ? info.festivals[info.festivals.length - 1] : '今天无日程';
-  $('date-line').textContent = `${base} ${desc} · ${scheduleText}`;
+  const text = formatDateLine(info, settings.showLunar);
+  const dateEl = $('date-line');
+  if (dateEl.textContent !== text) dateEl.textContent = text;
 }
 
 function startClock() {
+  lastDateKey = dateKeyOf(new Date());
   const tick = () => {
     const now = new Date();
     renderClock(now);
-    const dateKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+    const dateKey = dateKeyOf(now);
     if (dateKey !== lastDateKey) {
       lastDateKey = dateKey;
       renderDate(now);
@@ -355,53 +644,72 @@ function dateKeyOf(date) {
 function renderQuote(quote) {
   const safeQuote = quote || FALLBACK_QUOTES[0];
   currentQuote = safeQuote;
-  $('quote-text').textContent = safeQuote.hitokoto;
+  const textEl = $('quote-text');
+  if (textEl.textContent !== safeQuote.hitokoto) textEl.textContent = safeQuote.hitokoto;
   const parts = [];
   if (safeQuote.from) parts.push(safeQuote.from);
   if (safeQuote.creator) parts.push(safeQuote.creator);
-  $('quote-from').textContent = parts.join(' · ');
+  const fromText = parts.join(' · ');
+  const fromEl = $('quote-from');
+  if (fromEl.textContent !== fromText) fromEl.textContent = fromText;
 }
 
-function setDailyQuote(date = new Date()) {
+function setDailyQuote(date = new Date(), preserveIfSame = false) {
   const list = allQuotes();
-  if (!list.length) {
-    renderQuote(FALLBACK_QUOTES[0]);
+  let target = FALLBACK_QUOTES[0];
+  if (list.length) {
+    const index = hashString(dateKeyOf(date)) % list.length;
+    target = list[index];
+  }
+  if (preserveIfSame && currentQuote &&
+      currentQuote.hitokoto === target.hitokoto &&
+      (currentQuote.from || '') === (target.from || '') &&
+      (currentQuote.creator || '') === (target.creator || '')) {
+    currentQuote = target;
+    persistDailyQuote(target, date);
     return;
   }
-  const index = hashString(dateKeyOf(date)) % list.length;
-  renderQuote(list[index]);
+  renderQuote(target);
+  persistDailyQuote(target, date);
 }
 
 function setRandomQuote(avoidCurrent = false) {
   const list = allQuotes();
   if (!list.length) {
     renderQuote(FALLBACK_QUOTES[0]);
+    saveNextRandomQuote();
     return;
   }
   if (list.length === 1) {
     renderQuote(list[0]);
+    saveNextRandomQuote();
     return;
   }
   let index = Math.floor(Math.random() * list.length);
   if (avoidCurrent && currentQuote) {
     let guard = 0;
-    while (list[index].hitokoto === currentQuote.hitokoto && guard < 6) {
+    while (list[index].hitokoto === currentQuote.hitokoto && guard < 8) {
       index = (index + 1) % list.length;
       guard++;
     }
   }
   renderQuote(list[index]);
+  saveNextRandomQuote();
 }
 
 function refreshQuote() {
   const list = allQuotes();
   if (!list.length) {
     renderQuote(FALLBACK_QUOTES[0]);
+    if (settings.quoteMode === 'daily') persistDailyQuote(FALLBACK_QUOTES[0]);
+    else saveNextRandomQuote();
     return;
   }
   if (settings.quoteMode === 'daily' && currentQuote) {
     const idx = list.findIndex((q) => q.hitokoto === currentQuote.hitokoto);
-    renderQuote(list[(idx + 1 + list.length) % list.length]);
+    const next = list[(idx + 1 + list.length) % list.length];
+    renderQuote(next);
+    persistDailyQuote(next);
   } else {
     setRandomQuote(true);
   }
@@ -440,9 +748,20 @@ function updateEngineUI() {
   icon.alt = engine.label;
   $('engine-btn').title = `当前搜索引擎：${engine.label}`;
   $('search-input').placeholder = `使用 ${engine.shortLabel} 搜索，或输入网址`;
+  try {
+    localStorage.setItem(ENGINE_UI_CACHE_KEY, JSON.stringify({
+      key: engine.key,
+      label: engine.label,
+      shortLabel: engine.shortLabel,
+      icon: engine.icon,
+    }));
+  } catch (error) {
+    // 忽略本地存储异常
+  }
   const select = $('engine-select');
   if (select) select.value = engine.key;
-  renderEnginePopover();
+  const popover = $('engine-popover');
+  if (popover && !popover.classList.contains('hidden')) renderEnginePopover();
 }
 
 function renderEnginePopover() {
@@ -627,6 +946,7 @@ async function selectWallpaper(id) {
 
 async function handleDeleteWallpaper(record) {
   try {
+    clearCustomPreviewCache(record.id);
     await deleteWallpaper(record.id);
     if (settings.wallpaperId === record.id) {
       settings.wallpaperId = 'default';
@@ -656,16 +976,22 @@ async function renderWallpapers() {
   thumbObjectUrls = [];
   grid.innerHTML = '';
 
-  // 内置默认静谧渐变背景
+  // 内置默认壁纸：本地 assets 存在时优先视频/封面，否则回退纯 CSS 渐变
   const defaultCard = document.createElement('div');
   defaultCard.className = 'wp-card is-default' + (settings.wallpaperId === 'default' ? ' active' : '');
   defaultCard.dataset.id = 'default';
-  defaultCard.title = '默认静谧背景（内置渐变，不可删除）';
+  const defaultHasVideo = defaultAssets.video;
+  defaultCard.title = defaultHasVideo
+    ? '默认动态壁纸（本地 assets，内置，不可删除）'
+    : '默认静谧背景（内置渐变，不可删除）';
+  const defaultPreviewHtml = defaultHasVideo && defaultAssets.cover
+    ? `<img src="${DEFAULT_COVER_SRC}" alt="默认动态壁纸">`
+    : '<div class="wp-default-preview" aria-hidden="true"></div>';
   defaultCard.innerHTML = `
-    <div class="wp-default-preview" aria-hidden="true"></div>
-    <span class="wp-badge">内置渐变</span>
+    ${defaultPreviewHtml}
+    <span class="wp-badge">${defaultHasVideo ? '内置视频' : '内置渐变'}</span>
     <span class="wp-check"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m3.2 8.3 3.1 3.1 6.5-6.7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-    <span class="wp-name">默认静谧背景</span>
+    <span class="wp-name">${defaultHasVideo ? '默认动态壁纸' : '默认静谧背景'}</span>
   `;
   defaultCard.addEventListener('click', () => selectWallpaper('default'));
   grid.appendChild(defaultCard);
@@ -1180,21 +1506,55 @@ async function init() {
     engineSelect.appendChild(option);
   }
 
+  const cachedAssets = readCachedDefaultAssets();
+  const hasAssetCache = Boolean(cachedAssets);
+  defaultAssets = cachedAssets || { video: false, cover: false };
+
+  // 所有同步可完成的初始化都放在任何 await 之前，保证时钟/日期/外观首帧即正确
   syncSettingsUI();
   updateEngineUI();
   renderCustomQuotes();
   bindEvents();
   applyAppearanceVars();
-  applyWallpaper();
-  renderWallpapers();
+  currentQuote = getInitialQuote();
   startClock();
 
-  await loadQuotes();
-  if (settings.quoteMode === 'daily') setDailyQuote(new Date());
-  else setRandomQuote();
+  if (settings.wallpaperId !== 'default' || hasAssetCache) {
+    applyWallpaper();
+  }
+
+  const quotesPromise = loadQuotes().then(() => {
+    if (settings.quoteMode === 'daily') {
+      const now = new Date();
+      const cached = readQuoteCache();
+      const cachedQuote = cached && cached.mode === 'daily' && cached.date === dateKeyOf(now) ? normalizeQuote(cached) : null;
+      if (cachedQuote && currentQuote &&
+          cachedQuote.hitokoto === currentQuote.hitokoto &&
+          (cachedQuote.from || '') === (currentQuote.from || '') &&
+          (cachedQuote.creator || '') === (currentQuote.creator || '')) {
+        currentQuote = cachedQuote;
+        persistDailyQuote(cachedQuote, now);
+      } else {
+        setDailyQuote(now, true);
+      }
+    } else {
+      if (!currentQuote) currentQuote = getInitialQuote();
+      saveNextRandomQuote();
+    }
+  });
+
+  const assets = await detectDefaultAssets();
+  defaultAssets = assets;
+  writeCachedDefaultAssets(assets);
+  if (settings.wallpaperId === 'default') {
+    await applyWallpaper();
+  }
+  renderWallpapers();
+  await quotesPromise;
   window.addEventListener('beforeunload', () => {
     if (clockTimer) clearTimeout(clockTimer);
     if (wallpaperObjectUrl) URL.revokeObjectURL(wallpaperObjectUrl);
+    if (customPreviewObjectUrl) URL.revokeObjectURL(customPreviewObjectUrl);
     for (const url of thumbObjectUrls) URL.revokeObjectURL(url);
   });
 }

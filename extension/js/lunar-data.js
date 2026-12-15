@@ -1,13 +1,17 @@
+(function (global) {
+  'use strict';
+  if (global.AiHomeLunarData) return;
+
 // 由原 AiHome v1.3.7 内置 lunar-javascript 的实测结果派生，覆盖公历 1900–2100 年。
 // 生成脚本：scripts/build_lunar_data.mjs；请勿手工修改数据表。
 
-export const LUNAR_BASE_YEAR = 1899;
-export const LUNAR_END_YEAR = 2100;
+const LUNAR_BASE_YEAR = 1899;
+const LUNAR_END_YEAR = 2100;
 
 // 农历年编码表（索引 = 农历年 - 1899）：
 // bit0-3 = 闰月月份（0 表示无闰月）；bit16 = 闰月为大月(30天)；
 // bit15..bit4 依次表示 1..12 月是否为大月(30天)，0 表示小月(29天)。
-export const LUNAR_YEAR_HEX = [
+const LUNAR_YEAR_HEX = [
   0x0ab50, 0x04bd8, 0x04ae0, 0x0a570, 0x054d5, 0x0d260, 0x0d950, 0x16554, 0x056a0, 0x09ad0,
   0x055d2, 0x04ae0, 0x0a5b6, 0x0a4d0, 0x0d250, 0x1d255, 0x0b540, 0x0d6a0, 0x0ada2, 0x095b0,
   0x14977, 0x04970, 0x0a4b0, 0x0b4b5, 0x06a50, 0x06d40, 0x1ab54, 0x02b60, 0x09570, 0x052f2,
@@ -31,7 +35,7 @@ export const LUNAR_YEAR_HEX = [
   0x0f252, 0x0d520,
 ];
 
-export const SOLAR_TERM_ORDER = [
+const SOLAR_TERM_ORDER = [
   '小寒', '大寒', '立春', '雨水', '惊蛰', '春分', '清明', '谷雨',
   '立夏', '小满', '芒种', '夏至', '小暑', '大暑', '立秋', '处暑',
   '白露', '秋分', '寒露', '霜降', '立冬', '小雪', '大雪', '冬至',
@@ -39,7 +43,7 @@ export const SOLAR_TERM_ORDER = [
 
 // SOLAR_TERMS[year - 1900][termIndex] = 该节气在当月的公历日号。
 // termIndex 对应 SOLAR_TERM_ORDER：0=小寒(1月) ... 23=冬至(12月)。
-export const SOLAR_TERMS = [
+const SOLAR_TERMS = [
   [6, 20, 4, 19, 6, 21, 5, 20, 6, 21, 6, 22, 7, 23, 8, 23, 8, 23, 9, 24, 8, 23, 7, 22], // 1900
   [6, 21, 4, 19, 6, 21, 5, 21, 6, 22, 6, 22, 8, 23, 8, 24, 8, 24, 9, 24, 8, 23, 8, 22], // 1901
   [6, 21, 5, 19, 6, 21, 6, 21, 6, 22, 7, 22, 8, 24, 8, 24, 8, 24, 9, 24, 8, 23, 8, 23], // 1902
@@ -244,7 +248,19 @@ export const SOLAR_TERMS = [
 ];
 
 // 日干支锚点：1899-01-01 为 己巳（六十甲子序号 5）。
-export const DAY_GZ_ANCHOR = { date: '1899-01-01', index: 5 };
+const DAY_GZ_ANCHOR = { date: '1899-01-01', index: 5 };
 
 // 农历 1899 年正月初一对应的公历日期（用于换算 1900 年初的跨年农历日期）。
-export const LUNAR_ANCHOR = { year: 1899, month: 1, day: 1, date: '1899-02-10' };
+const LUNAR_ANCHOR = { year: 1899, month: 1, day: 1, date: '1899-02-10' };
+
+
+  global.AiHomeLunarData = {
+    LUNAR_BASE_YEAR,
+    LUNAR_END_YEAR,
+    LUNAR_YEAR_HEX,
+    SOLAR_TERM_ORDER,
+    SOLAR_TERMS,
+    DAY_GZ_ANCHOR,
+    LUNAR_ANCHOR,
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : window);

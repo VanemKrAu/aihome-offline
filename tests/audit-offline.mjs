@@ -23,7 +23,7 @@ function walk(dir) {
 }
 
 const files = walk(ROOT);
-const enginesPath = path.join(ROOT, 'js', 'engines.js');
+const enginesPath = path.join(ROOT, 'js', 'engines-sync.js');
 const engineSearchUrls = new Set();
 if (fs.existsSync(enginesPath)) {
   const src = fs.readFileSync(enginesPath, 'utf8');
@@ -49,7 +49,7 @@ for (const file of files) {
       if (NAMESPACE_URLS.has(url)) {
         allowed = true;
         reason = 'XML/SVG namespace identifier (no network request)';
-      } else if (rel === 'js/engines.js' && [...engineSearchUrls].some((tpl) => url.startsWith(tpl) || tpl.startsWith(url))) {
+      } else if (rel === 'js/engines-sync.js' && [...engineSearchUrls].some((tpl) => url.startsWith(tpl) || tpl.startsWith(url))) {
         allowed = true;
         reason = 'search engine navigation template (opened only on explicit submit)';
       } else if (rel === 'js/app.js' && (url === 'http://${v' || url === 'https://${v')) {
