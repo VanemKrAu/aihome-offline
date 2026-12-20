@@ -50,7 +50,8 @@
 2. **搜索引擎跳转模板**：`js/engines-sync.js` 定义 8 个 `searchUrl`（必应、百度、Google、DuckDuckGo、知乎、小红书、GitHub、Bilibili）；`js/engines.js` 为其薄 ESM wrapper。它们只保存为字符串模板，仅当用户在搜索框主动按下回车或点击搜索按钮时，才拼接关键词并通过当前标签页跳转或 `window.open(..., '_blank', 'noopener,noreferrer')` 打开。
 3. **用户输入直连网址**：`js/app.js` 中 `toNavigableUrl()` 对识别出的 `http(s)://`、`localhost`、IPv4 或域名补全 `http://` / `https://` 后打开；该地址完全来自用户本次输入，仅在主动提交时触发。
 4. **SVG 命名空间**：本地图标 SVG 中的 `http://www.w3.org/2000/svg`、`http://www.w3.org/1999/xlink` 是 XML 命名空间标识符，不会触发网络请求。
-5. **无其他网络接口**：不包含 `XMLHttpRequest`、`WebSocket`、`EventSource`、`sendBeacon`、`importScripts()`，不加载远程图片/字体/脚本。
+5. **仓库链接**：设置抽屉底部的 `<a>` 链接 `https://github.com/VanemKrAu/aihome-offline` 仅在用户主动点击时于新标签页打开（`target="_blank" rel="noopener noreferrer"`），页面加载时不会发起任何请求。
+6. **无其他网络接口**：不包含 `XMLHttpRequest`、`WebSocket`、`EventSource`、`sendBeacon`、`importScripts()`，不加载远程图片/字体/脚本。
 
 用户主动提交搜索或输入网址后，浏览器将跳转到第三方站点；第三方站点的数据处理遵循其自身隐私政策，与本扩展无关。
 
@@ -64,11 +65,11 @@ node tests/audit-offline.mjs
 
 脚本会递归扫描 `extension/` 下 `.html/.css/.js/.json/.svg/.txt/.md` 文本文件（当前为 19 个，含同步首帧脚本 `boot.js`、`prepaint.js`、同步引擎脚本 `engines-sync.js`、同步语录脚本 `quotes-sync.js` 与同步农历脚本 `lunar-data.js`、`lunar-sync.js`），检查：
 
-- 所有 `http(s)://` 命中是否属于白名单（8 个搜索模板、用户输入 URL 归一化、SVG/XML 命名空间）；其他一律判定为 violation。
+- 所有 `http(s)://` 命中是否属于白名单（8 个搜索模板、用户输入 URL 归一化、设置页 GitHub 仓库跳转链接、SVG/XML 命名空间）；其他一律判定为 violation。
 - 所有 JS 文件中的网络 API：`fetch(`、`XMLHttpRequest`、`WebSocket`、`sendBeacon`、`EventSource`、`importScripts(`。
 - Manifest 的 `manifest_version`、`permissions`、`host_permissions`、`background`、`update_url`、newtab 覆盖与 CSP。
 
-当前结果：扫描 19 个文本文件，17 处 URL 命中全部为白名单，0 违规，网络 API 仅 `fetch('./data/quotes.json')`，Manifest 检查符合零权限/零后台/CSP 约束，状态 `PASS`。结果同时写入 `tests/offline-audit.json`（已被 `.gitignore` 忽略）。
+当前结果：扫描 19 个文本文件，18 处 URL 命中全部为白名单，0 违规，网络 API 仅 `fetch('./data/quotes.json')`，Manifest 检查符合零权限/零后台/CSP 约束，状态 `PASS`。结果同时写入 `tests/offline-audit.json`（已被 `.gitignore` 忽略）。
 
 ### 4.2 真实浏览器离线测试
 

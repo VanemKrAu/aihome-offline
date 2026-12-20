@@ -11,6 +11,7 @@ const NAMESPACE_URLS = new Set([
   'http://www.w3.org/1999/xlink',
   'http://www.w3.org/XML/1998/namespace',
 ]);
+const REPO_URL = 'https://github.com/VanemKrAu/aihome-offline';
 
 function walk(dir) {
   const out = [];
@@ -55,6 +56,9 @@ for (const file of files) {
       } else if (rel === 'js/app.js' && (url === 'http://${v' || url === 'https://${v')) {
         allowed = true;
         reason = 'user-entered direct URL normalization (opened only on explicit submit)';
+      } else if (rel === 'newtab.html' && url === REPO_URL) {
+        allowed = true;
+        reason = 'repository link anchor (opened only on explicit user click)';
       }
       const entry = { file: rel, line: idx + 1, url, allowed, reason };
       hits.push(entry);

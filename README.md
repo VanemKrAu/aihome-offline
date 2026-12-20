@@ -104,7 +104,7 @@ node tests/verify-quotes.mjs
 node tests/verify-lunar.mjs
 ```
 
-- `audit-offline.mjs`：扫描 `extension/` 下 19 个文本文件，检查所有 `http(s)://` 字符串、网络 API 使用与 Manifest 权限；仅允许 8 个搜索引擎跳转模板、用户输入 URL 归一化与 SVG 命名空间标识；结果写入 `tests/offline-audit.json`（已被忽略）。
+- `audit-offline.mjs`：扫描 `extension/` 下 19 个文本文件，检查所有 `http(s)://` 字符串、网络 API 使用与 Manifest 权限；仅允许 8 个搜索引擎跳转模板、用户输入 URL 归一化、设置页 GitHub 仓库跳转链接与 SVG 命名空间标识；结果写入 `tests/offline-audit.json`（已被忽略）。
 - `verify-quotes.mjs`：校验 `extension/data/quotes.json` 的条目数量（≥300）、唯一性、字段格式、出处格式与关键配对黑名单，并校验 `extension/js/quotes-sync.js` 与 `quotes.json` 内嵌数据完全一致；结果写入 `tests/quotes-audit.json`（已被忽略）。
 - `verify-lunar.mjs`：在干净仓库中运行 13 个固定关键日期断言（含 1900/2100 边界、春节、除夕、闰月、节气）。若本地保留有被忽略的 `tests/lunar-oracle.json`，会自动追加 1900–2100 全量逐日比对；该 6.2MB oracle 源自原版闭源扩展包，不随仓库分发，也不要求开源使用者生成。
 
