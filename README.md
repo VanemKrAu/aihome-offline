@@ -79,7 +79,7 @@ AiHome-Offline/
 │  └─ PRIVACY-AND-SECURITY.md    # 权限、数据边界与自查方式
 ├─ package.json                  # Node 测试脚本入口（无运行依赖）
 ├─ CHANGELOG.md
-├─ LICENSE                       # MIT License (2026)
+├─ LICENSE                       # MITNC-1.0 (2026)
 ├─ .gitignore
 └─ .gitattributes
 ```
@@ -126,7 +126,7 @@ python tests/test_extension.py
 
 ## 开源协议与致谢
 
-- 项目代码以 [MIT License](LICENSE)（Copyright © 2026 AiHome Offline contributors）开源。
+- 项目代码以 [MITNC-1.0](LICENSE)（Copyright © 2026 AiHome Offline contributors）开源。
 - 本项目是面向浏览器新标签页的**纯本地离线重构**，不包含原 AiHome 服务的任何联网功能、接口或账号体系；`AiHome` 名称及相关原素材的权利归原权利人所有。
 - 默认背景在无本地媒体文件时由纯 CSS 渐变绘制；本地可选默认壁纸文件请在遵守素材授权的前提下自行放置且不会进入 Git；扩展图标与搜索引擎图标用于本地离线演示，如需公开再分发或商用，请自行确认相关图标素材的授权与商标合规。
 - 感谢原版 AiHome 极简模式提供的设计参考，以及开源社区中农历数据与表情/图标资源的贡献者。
