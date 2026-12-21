@@ -1,5 +1,7 @@
 # AiHome Offline · AiHome 离线极简版
 
+[![declauded](https://raw.githubusercontent.com/delip/declauded/main/declauded.svg)](https://github.com/delip/declauded)
+
 纯本地、零权限、零外联的浏览器新标签页扩展（Manifest V3）。界面与交互使用原生 HTML5 / CSS3 / ES Modules 从零实现，**不包含任何原版服务的联网能力**：在线公告、AI 对话、在线壁纸、远程每日一言、远程搜索列表、登录校验、统计上报等均已移除。
 
 ![首页预览](preview/preview-home.png)
