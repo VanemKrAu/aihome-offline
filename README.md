@@ -1,6 +1,11 @@
 # AiHome Offline · AiHome 离线极简版
 
-[![declauded](https://raw.githubusercontent.com/delip/declauded/main/declauded.svg)](https://github.com/delip/declauded)
+<p>
+  <a href="https://github.com/delip/declauded"><img src="https://raw.githubusercontent.com/delip/declauded/main/svg/declauded-large.svg" alt="declauded" height="28"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-dc2626?style=for-the-badge&labelColor=24292f" alt="License: MITNC-1.0" height="28"></a>
+  <img src="https://img.shields.io/badge/Extension-Manifest%20V3-3b82f6?style=for-the-badge&labelColor=24292f" alt="Manifest V3" height="28">
+  <img src="https://img.shields.io/badge/Privacy-%E9%9B%B6%E6%9D%83%E9%99%90%E7%A6%BB%E7%BA%BF-0f766e?style=for-the-badge&labelColor=24292f" alt="零权限离线" height="28">
+</p>
 
 纯本地、零权限、零外联的浏览器新标签页扩展（Manifest V3）。界面与交互使用原生 HTML5 / CSS3 / ES Modules 从零实现，**不包含任何原版服务的联网能力**：在线公告、AI 对话、在线壁纸、远程每日一言、远程搜索列表、登录校验、统计上报等均已移除。
 
